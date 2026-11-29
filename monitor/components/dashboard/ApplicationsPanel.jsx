@@ -92,6 +92,12 @@ export default function ApplicationsPanel({ aplicadas }) {
                     {rotuloStatus(ult.para)} · {ult.email_data ? `e-mail de ${ult.email_data.slice(8)}/${ult.email_data.slice(5, 7)}` : `detectado ${dia(ult.em)}`}
                   </span>}
                 </div>
+                {['entrevista', 'etapa_teste', 'proxima_etapa'].includes(a.status) && a.etapa_info && <div className="block-text">
+                  <strong>{a.etapa_info.confirmacao === 'confirmada' ? 'Entrevista confirmada' : 'Possível convite'}</strong>
+                  {a.etapa_info.onde && <p>Onde: {a.etapa_info.onde}</p>}
+                  {a.etapa_info.como_detectado && <p>Como detectado: {a.etapa_info.como_detectado}</p>}
+                  {a.etapa_info.evidencia && <p>Evidência: {a.etapa_info.evidencia}</p>}
+                </div>}
                 {a.como && <p className={`block-text${abertos.has(k) || !longo ? '' : ' is-clamped'}`}>{a.como}</p>}
                 {longo && (
                   <button type="button" className="link-btn" onClick={() => alternar(k)} aria-expanded={abertos.has(k)}>

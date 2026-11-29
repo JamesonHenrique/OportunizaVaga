@@ -13,7 +13,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import vagas_filtros as vf  # noqa: E402
 
-PRIORIDADE_FONTE = {"gupy": 3, "remotar": 2, "linkedin": 1}   # unknown = 0; ties keep the first seen
+PRIORIDADE_FONTE = {"linkedin": 4, "gupy": 3, "remotar": 2}   # unknown = 0; ties keep the first seen
 
 _STOP_TITULO = {
     "a", "o", "as", "os", "e", "de", "da", "do", "das", "dos", "em", "na", "no", "para", "com", "por",
@@ -66,7 +66,7 @@ def _prioridade(v):
 
 
 def deduplicar_vagas(vagas: list[dict]) -> list[dict]:
-    """Best source wins (gupy > remotar > linkedin > others; ties: first seen), shallow-copied, with
+    """Best source wins (linkedin > gupy > remotar > others; ties: first seen), shallow-copied, with
     fontes_alternativas=[{fonte,id,url}]. A group with repeated or unknown sources is ambiguous and is kept."""
     grupos, saida = {}, []
     for v in vagas:

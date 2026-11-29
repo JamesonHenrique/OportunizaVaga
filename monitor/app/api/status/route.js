@@ -1,3 +1,4 @@
+import { sanitizeEtapaInfo } from '../../../lib/dashboard.js';
 import { execFileSync } from 'node:child_process';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { buildDemoSnapshot } from '../../../demo.mjs';
@@ -120,7 +121,7 @@ function freshnessOf(snapshot, now) {
 // too, so a nested object or arbitrary string cannot cross the public boundary.
 const SOURCES = ['gupy', 'linkedin', 'indeed', 'remotar', 'inhire', 'email', 'outro', 'telegram',
   'programathor', 'geekhunter', 'infojobs', 'catho', 'solides', 'vagas', 'eudev', 'glassdoor', 'trampos',
-  'empregare', 'abler', 'pandape', 'boards'];
+  'empregare', 'abler', 'pandape', 'boards', 'trabalhabrasil', 'jobbol'];
 const PORTAL_STATES = ['login_necessario', 'indisponivel', 'falha_recente', 'sem_vagas_compativeis',
   'funcionando', 'nao_verificado'];
 const LOOP_STATES = ['desconhecido', 'quebrado', 'quota', 'retentando', 'interrompido', 'rodando',
@@ -256,6 +257,7 @@ export async function POST(request) {
   for (const key of ['_demo', '_local', '_meta', '_redacted', 'publicMode', 'freshness', 'updatedAt', 'receivedAt']) {
     delete payload[key];
   }
+  if (Array.isArray(payload.applied)) payload.applied = payload.applied.map(a => ({ ...a, etapa_info: sanitizeEtapaInfo(a.etapa_info) }));
   const receivedAt = new Date(Date.now()).toISOString();
   latestSnapshot = { ...payload, receivedAt, updatedAt: receivedAt };
   posts += 1;

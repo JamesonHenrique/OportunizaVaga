@@ -1,7 +1,8 @@
 #!/bin/bash
-# notificar.sh "mensagem" — push genérico via Telegram Bot API (sendMessage).
+# notificar.sh "mensagem" — notificação local e push Telegram Bot API (quando habilitado).
 # Silencioso (exit 0) sem TELEGRAM_BOT_TOKEN e TELEGRAM_CHAT_ID no ambiente
-# (mesmas envs de scripts/digest.sh --send; nunca hardcode, nunca imprime o token).
+# ou quando OV_DISABLE_TELEGRAM=1 (desativação do bot de notificações do Telegram).
+# Sempre registra o evento em logs locais (bot/logs/notificacoes.log).
 # Dedupe: o MESMO alerta não é reenviado dentro de 6h (OV_NOTIFY_JANELA_S; state/notify-sent).
 # "Mesmo" ignora números (horas, contagens, ids): "reprovou às 10:02" e "reprovou às 10:22" são um alerta
 # só — com o hash exato, cada rodada mandava de novo. Só envio aceito pela API (HTTP 2xx) conta.
@@ -12,6 +13,17 @@ BOT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 
 MSG="${1:-}"
 [ -n "$MSG" ] || exit 0
+
+# Registro local das notificações
+LOG_DIR="${OV_NOTIFY_LOG_DIR:-$BOT_ROOT/bot/logs}"
+mkdir -p "$LOG_DIR" 2>/dev/null || true
+echo "[$(date '+%F %T')] $MSG" >> "$LOG_DIR/notificacoes.log" 2>/dev/null || true
+
+# Envio ao Telegram desativado explicitamente
+if [ "${OV_DISABLE_TELEGRAM:-0}" = "1" ] || [ "${OV_NOTIFY_DISABLED:-0}" = "1" ]; then
+  exit 0
+fi
+
 [ -n "${TELEGRAM_BOT_TOKEN:-}" ] && [ -n "${TELEGRAM_CHAT_ID:-}" ] || exit 0
 
 STATE="${OV_NOTIFY_STATE:-$BOT_ROOT/bot/state/notify-sent}"

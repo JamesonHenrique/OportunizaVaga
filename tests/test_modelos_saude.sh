@@ -8,7 +8,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT" || exit 1
 PY="${PYTHON:-python3}"
 
-TOTAL=5
+TOTAL=9
 N=0
 FAIL=0
 echo "1..$TOTAL"
@@ -83,6 +83,58 @@ e = m.recalcular(["a/x", "b/y"], datetime(2026, 10, 6, 12))
 assert "a/x" in e["quarentena"] and "b/y" not in e["quarentena"], e["quarentena"]
 PYQ
 relata $? "2 modelos: o inutil vai para a quarentena; padroes do loop privado contam"
+
+# 7 — blindagem DNS/rede: erros de DNS e rede sao ignorados pelas estatisticas e nao penalizam
+"$PY" - <<'PYREDE'
+import importlib.util, os
+from datetime import datetime
+s = importlib.util.spec_from_file_location("m", "bot/modelos-saude.py"); m = importlib.util.module_from_spec(s); s.loader.exec_module(m)
+L = [
+    "[2026-10-06 10:00:00] modelo a/x erro de rede/DNS (getaddrinfo ETIMEOUT), cascateando sem penalidade",
+    "[2026-10-06 10:00:00] modelo a/x falha de rede (Network is unreachable), cascateando",
+    "[2026-10-06 10:00:00] modelo a/x encerrou sem navegar (URLError: <urlopen error [Errno 101] Network is unreachable>)",
+    "[2026-10-06 10:00:00] modelo a/x encerrou sem navegar (ECONNREFUSED)",
+    "[2026-10-06 10:00:00] modelo a/x timeout de rede (ETIMEDOUT)",
+    "[2026-10-06 10:00:00] rodada usou o modelo b/y"
+]
+st = m.estatisticas(datetime(2026, 10, 6, 12), L)
+assert "a/x" not in st, f"a/x nao deveria constar em st, got: {st}"
+assert st["b/y"]["usou"] == 1, st
+PYREDE
+relata $? "blindagem DNS/rede: erros de rede/DNS nao entram em estatisticas nem penalizam"
+
+# 8 — modelo com 15 falhas de rede/DNS nunca entra em quarentena
+"$PY" - <<'PYQREDE'
+import importlib.util, os
+from datetime import datetime
+s = importlib.util.spec_from_file_location("m", "bot/modelos-saude.py"); m = importlib.util.module_from_spec(s); s.loader.exec_module(m)
+agora = datetime(2026, 10, 6, 12)
+L = ["[2026-10-06 10:00:00] modelo a/x erro de rede/DNS (getaddrinfo ETIMEOUT)"] * 15 + \
+    ["[2026-10-06 10:00:00] rodada usou o modelo b/y"] * 2
+m.linhas_log = lambda: iter(L)
+e = m.recalcular(["a/x", "b/y"], agora)
+assert "a/x" not in e["quarentena"], f"a/x nao deveria entrar em quarentena por falha de rede: {e['quarentena']}"
+# cascata mantem a/x ativo (nota padrao 0.5 por nao ter falhas registradas)
+assert m.ordenar(["a/x", "b/y"], e["estatisticas"], e["quarentena"], agora) == ["b/y", "a/x"]
+PYQREDE
+relata $? "quarentena: modelo com falhas de DNS/rede nao entra em quarentena"
+
+# 9 — desquarentena fail-open: quarentena anterior e limpa se falhas reais forem insuficientes (< 10)
+"$PY" - <<'PYREC'
+import importlib.util, os
+from datetime import datetime
+s = importlib.util.spec_from_file_location("m", "bot/modelos-saude.py"); m = importlib.util.module_from_spec(s); s.loader.exec_module(m)
+agora = datetime(2026, 10, 6, 12)
+# Modelo a/x tinha quarentena no estado salvo, mas log so tem 5 falhas reais + 10 de rede
+m._ler_estado = lambda: {"quarentena": {"a/x": "2026-10-13T12:00"}}
+L = ["[2026-10-06 10:00:00] modelo a/x encerrou sem navegar (sessao improdutiva), cascateando para o proximo"] * 5 + \
+    ["[2026-10-06 10:00:00] modelo a/x erro de rede/DNS (getaddrinfo ETIMEOUT)"] * 10 + \
+    ["[2026-10-06 10:00:00] rodada usou o modelo b/y"] * 2
+m.linhas_log = lambda: iter(L)
+e = m.recalcular(["a/x", "b/y"], agora)
+assert "a/x" not in e["quarentena"], f"a/x deveria ter sido liberado da quarentena fail-open: {e['quarentena']}"
+PYREC
+relata $? "fail-open: quarentena anterior e descartada quando falhas reais forem insuficientes"
 
 # nao tocou no estado real
 [ ! -e bot/state/modelos_saude.json ] || { echo "vazou para bot/state"; FAIL=1; }

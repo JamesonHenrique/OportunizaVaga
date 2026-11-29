@@ -1,7 +1,7 @@
-# scripts/notificar.ps1 — espelho Windows de scripts/notificar.sh.
-# Push generico via Telegram Bot API (sendMessage). Silencioso sem
-# $env:TELEGRAM_BOT_TOKEN e $env:TELEGRAM_CHAT_ID (mesmas envs do digest.ps1
-# -Send; nunca hardcode, nunca imprime o token).
+﻿# scripts/notificar.ps1 — espelho Windows de scripts/notificar.sh.
+# Notificacao local e push Telegram Bot API (quando habilitado).
+# Silencioso sem $env:TELEGRAM_BOT_TOKEN e $env:TELEGRAM_CHAT_ID (mesmas envs do digest.ps1
+# -Send; nunca hardcode, nunca imprime o token) ou se $env:OV_DISABLE_TELEGRAM -eq '1'.
 # Dedupe: a MESMA mensagem nao e reenviada dentro de 6h (state/notify-sent).
 # Uso: powershell -ExecutionPolicy Bypass -File scripts\notificar.ps1 "texto"
 [CmdletBinding()]
@@ -10,6 +10,16 @@ $ErrorActionPreference = 'Stop'
 $BOT_ROOT = Split-Path -Parent $PSScriptRoot
 
 if ([string]::IsNullOrWhiteSpace($Mensagem)) { exit 0 }
+
+# Registro local das notificacoes
+$LogDir = if ($env:OV_NOTIFY_LOG_DIR) { $env:OV_NOTIFY_LOG_DIR } else { Join-Path $BOT_ROOT 'bot\logs' }
+if (-not (Test-Path $LogDir)) { New-Item -ItemType Directory -Path $LogDir -Force -ErrorAction SilentlyContinue | Out-Null }
+$LogFile = Join-Path $LogDir 'notificacoes.log'
+$Timestamp = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss')
+Add-Content -Path $LogFile -Value "[$Timestamp] $Mensagem" -ErrorAction SilentlyContinue
+
+if ($env:OV_DISABLE_TELEGRAM -eq '1' -or $env:OV_NOTIFY_DISABLED -eq '1') { exit 0 }
+
 $tok = $env:TELEGRAM_BOT_TOKEN
 $chat = $env:TELEGRAM_CHAT_ID
 if (-not $tok -or -not $chat) { exit 0 }

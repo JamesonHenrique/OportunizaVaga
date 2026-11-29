@@ -1,4 +1,4 @@
-# scripts/digest.ps1 — espelho Windows de scripts/digest.sh.
+﻿# scripts/digest.ps1 — espelho Windows de scripts/digest.sh.
 # Uso: powershell -ExecutionPolicy Bypass -File scripts\digest.ps1 [-Markdown] [-Send]
 # Lê aplicadas.json + loop.log e gera o resumo do dia. -Send usa
 # $env:TELEGRAM_BOT_TOKEN / $env:TELEGRAM_CHAT_ID (nunca imprime o token).
@@ -96,14 +96,18 @@ if (Test-Path $Log) {
 $lines | ForEach-Object { $_ }
 
 if ($Send) {
-    $tok = $env:TELEGRAM_BOT_TOKEN
-    $chat = $env:TELEGRAM_CHAT_ID
-    if ($tok -and $chat) {
-        $text = "Resumo ${hoje}: $($feitas.Count) aplicadas hoje, $($bloqNomes.Count) bloqueadas hoje. Rodízio: próximo $prox."
-        # Token vai só na URL do POST; nunca impresso.
-        $uri = "https://api.telegram.org/bot$tok/sendMessage"
-        Invoke-RestMethod -Uri $uri -Method Post -Body @{ chat_id = $chat; text = $text } | Out-Null
+    if ($env:OV_DISABLE_TELEGRAM -eq '1' -or $env:OV_NOTIFY_DISABLED -eq '1') {
+        Write-Warning '(Envio ao Telegram desativado via configuração de notificações)'
     } else {
-        Write-Warning '(Telegram não configurado: defina TELEGRAM_BOT_TOKEN e TELEGRAM_CHAT_ID para -Send)'
+        $tok = $env:TELEGRAM_BOT_TOKEN
+        $chat = $env:TELEGRAM_CHAT_ID
+        if ($tok -and $chat) {
+            $text = "Resumo ${hoje}: $($feitas.Count) aplicadas hoje, $($bloqNomes.Count) bloqueadas hoje. Rodízio: próximo $prox."
+            # Token vai só na URL do POST; nunca impresso.
+            $uri = "https://api.telegram.org/bot$tok/sendMessage"
+            Invoke-RestMethod -Uri $uri -Method Post -Body @{ chat_id = $chat; text = $text } | Out-Null
+        } else {
+            Write-Warning '(Telegram não configurado: defina TELEGRAM_BOT_TOKEN e TELEGRAM_CHAT_ID para -Send)'
+        }
     }
 }

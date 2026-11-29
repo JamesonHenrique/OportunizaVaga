@@ -39,25 +39,25 @@ def test_gerar_hash_vaga():
     assert len(h1) == 12
 
 
-def test_deduplicar_vagas_prioritizes_gupy_over_others():
+def test_deduplicar_vagas_prioritizes_linkedin_over_others():
     v_li = {"id": "li:100", "fonte": "linkedin", "empresa": "TechCorp Ltda", "titulo": "Java Jr", "url": "https://linkedin.com/jobs/view/100"}
     v_gp = {"id": "gupy:200", "fonte": "gupy", "empresa": "TechCorp", "titulo": "Desenvolvedor Java Júnior", "url": "https://techcorp.gupy.io/jobs/200"}
     v_rm = {"id": "remotar:300", "fonte": "remotar", "empresa": "TechCorp S.A.", "titulo": "Dev Java Jr", "url": "https://remotar.com.br/job/300"}
 
-    # Input has LinkedIn first, then Gupy, then Remotar
-    vagas = [v_li, v_gp, v_rm]
+    # Input has Gupy first, then Remotar, then LinkedIn
+    vagas = [v_gp, v_rm, v_li]
     deduped = dedup.deduplicar_vagas(vagas)
 
     assert len(deduped) == 1
     vencedora = deduped[0]
-    assert vencedora["fonte"] == "gupy"
-    assert vencedora["id"] == "gupy:200"
+    assert vencedora["fonte"] == "linkedin"
+    assert vencedora["id"] == "li:100"
 
     # Alternative sources must be preserved in fontes_alternativas
     alt = vencedora.get("fontes_alternativas") or []
     assert len(alt) == 2
     fontes_alt = {a["fonte"] for a in alt}
-    assert fontes_alt == {"linkedin", "remotar"}
+    assert fontes_alt == {"gupy", "remotar"}
 
 
 def test_deduplicar_vagas_preserves_unique_jobs():

@@ -122,7 +122,9 @@ fi
 
 # Envio opcional ao Telegram (só com as duas envs; token nunca impresso/logado).
 if [ "$SEND" -eq 1 ]; then
-  if [ -n "${TELEGRAM_BOT_TOKEN:-}" ] && [ -n "${TELEGRAM_CHAT_ID:-}" ]; then
+  if [ "${OV_DISABLE_TELEGRAM:-0}" = "1" ] || [ "${OV_NOTIFY_DISABLED:-0}" = "1" ]; then
+    echo "(Envio ao Telegram desativado via configuração de notificações)" >&2
+  elif [ -n "${TELEGRAM_BOT_TOKEN:-}" ] && [ -n "${TELEGRAM_CHAT_ID:-}" ]; then
     TEXT=$(python3 -c "
 import json, os
 d = json.loads(os.environ['DIGEST_JSON'])

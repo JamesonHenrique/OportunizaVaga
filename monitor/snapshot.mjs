@@ -1,3 +1,4 @@
+import { sanitizeEtapaInfo } from './lib/dashboard.js';
 // Monta o retrato da operacao a partir dos arquivos locais.
 // A maquina local e a fonte de verdade. O monitor publica agregados por padrao;
 // detalhes brutos so entram quando MONITOR_INCLUDE_DETAILS=1 e explicitamente opt-in.
@@ -181,6 +182,7 @@ const PORTAIS = [
   ['inhire', /\binhire\b/i],
   ['linkedin', /\blinkedin\b/i],
   ['indeed', /\bindeed\b/i],
+  ...['trabalhabrasil', 'infojobs', 'catho', 'solides', 'abler', 'jobbol'].map(name => [name, new RegExp(`\\b${name}\\b`, 'i')]),
   ['email', /\be-?mail\b|@/i]
 ];
 const parseFonte = (como) => {
@@ -333,7 +335,7 @@ export function buildSnapshot() {
   const candLast = events.filter(e => e.source === 'candidaturas').at(-1) || null;
   const applied = allAppliedRaw.map(a => {
     const { fonte, via } = parseFonte(a.como);
-    return { ...a, quando: a.enviada_em || a.enviada_em_aprox || null, data: a.data || null, exato: Boolean(a.enviada_em), fonte, via, url: linkDaVaga(a, a.chave), status: a.status || 'enviada', respondida_em: a.respondida_em || null, desfecho: a.desfecho || null };
+    return { ...a, etapa_info: sanitizeEtapaInfo(a.etapa_info), quando: a.enviada_em || a.enviada_em_aprox || null, data: a.data || null, exato: Boolean(a.enviada_em), fonte, via, url: linkDaVaga(a, a.chave), status: a.status || 'enviada', respondida_em: a.respondida_em || null, desfecho: a.desfecho || null };
   });
   const porFonte = {};
   for (const a of applied) porFonte[a.fonte] = (porFonte[a.fonte] || 0) + 1;

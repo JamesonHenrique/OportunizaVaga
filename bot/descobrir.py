@@ -877,8 +877,16 @@ def pendentes(fila, cfg=None, hoje=None):
             return datetime.fromisoformat(v.get("publicada") or "").toordinal()
         except ValueError:
             return 0
-    # best score, least offered, newest first (undated last)
-    return sorted(vs, key=lambda v: (-v.get("score", 0), v.get("ofertas", 0), -dia(v)))
+    # LinkedIn has top priority, then best score, least offered, newest first (undated last)
+    return sorted(
+        vs,
+        key=lambda v: (
+            0 if str(v.get("fonte") or "").lower() == "linkedin" else 1,
+            -v.get("score", 0),
+            v.get("ofertas", 0),
+            -dia(v),
+        ),
+    )
 
 
 def prompt(ctx, n):

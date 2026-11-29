@@ -338,3 +338,15 @@ test('the one-shot publisher authenticates and sends a valid snapshot to a local
   assert.ok(Number.isFinite(Date.parse(request.snapshot.builtAt)));
   assert.equal(request.snapshot.totals.candidaturas, 2);
 });
+
+test('etapa_info é limitada aos campos permitidos apenas nos detalhes', () => {
+  const root = makeRoot();
+  try {
+    const file = path.join(root, 'aplicadas.json');
+    const doc = JSON.parse(fs.readFileSync(file));
+    doc.aplicadas[0].etapa_info = { confirmacao: 'confirmada', evidencia: 'Convite recebido', segredo: 'privado', onde: 42 };
+    fs.writeFileSync(file, JSON.stringify(doc));
+    assert.deepEqual(runSnapshot(root, true).applied[0].etapa_info, { confirmacao: 'confirmada', evidencia: 'Convite recebido' });
+    assert.equal(JSON.stringify(runSnapshot(root, false)).includes('Convite recebido'), false);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});

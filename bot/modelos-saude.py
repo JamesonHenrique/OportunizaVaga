@@ -40,6 +40,16 @@ RE_FALHA = re.compile(r"^\[(\d{4}-\d{2}-\d{2}) [\d:]+\] modelo (\S+) (no limite|
                       r"morreu apos erro|indisponivel no provider|travado|imprimiu)")
 TIPO = {"no limite": "limite", "encerrou sem navegar": "improdutiva", "quebrou o formato": "improdutiva",
         "imprimiu": "improdutiva", "morreu apos erro": "erro", "indisponivel no provider": "erro", "travado": "erro"}
+# Erros de rede/DNS nao penalizam o modelo nem geram quarentena (fail-open)
+RE_REDE = re.compile(
+    r"getaddrinfo\s+(?:ETIMEOUT|ENOTFOUND|EAI_AGAIN)|"
+    r"Network is unreachable|ENETUNREACH|"
+    r"ECONNREFUSED|Connection refused|"
+    r"URLError|"
+    r"(?:ETIMEDOUT|ConnectTimeout|Connection timed out|socket hang up|timeout de rede)|"
+    r"erro de rede|falha de rede|erro de DNS|falha de DNS",
+    re.I
+)
 
 
 def linhas_log():
@@ -60,6 +70,8 @@ def estatisticas(agora=None, linhas=None):
         m = RE_USOU.match(l)
         tipo = "usou"
         if not m:
+            if RE_REDE.search(l):
+                continue
             m = RE_FALHA.match(l)
             if not m:
                 continue
@@ -97,7 +109,13 @@ def _ler_estado():
 def recalcular(modelos, agora):
     st = estatisticas(agora)
     estado = _ler_estado()
-    quarentena = {m: ate for m, ate in (estado.get("quarentena") or {}).items() if ate > agora.isoformat()}
+    quarentena = {}
+    for m, ate in (estado.get("quarentena") or {}).items():
+        if ate > agora.isoformat():
+            s = st.get(m)
+            # Fail-open: mantem quarentena apenas se o modelo ainda tiver >= MIN_TENTATIVAS falhas e 0 sucessos no historico limpo
+            if s and s["usou"] == 0 and sum(s.values()) >= MIN_TENTATIVAS:
+                quarentena[m] = ate
     for m in modelos:
         s = st.get(m)
         if s and s["usou"] == 0 and sum(s.values()) >= MIN_TENTATIVAS and m not in quarentena:

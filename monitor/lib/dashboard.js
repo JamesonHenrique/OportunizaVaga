@@ -319,3 +319,10 @@ export function serieDias(porDia, hoje, n = 14) {
   }
   return out;
 }
+
+export function sanitizeEtapaInfo(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const fields = ['etapa_nome', 'confirmacao', 'onde', 'onde_url', 'como_detectado', 'evidencia', 'data_detectada'];
+  return Object.fromEntries(fields.filter(k => typeof value[k] === 'string' && value[k].length <= 600 && (k !== 'onde_url' || /^https:\/\//i.test(value[k]))).map(k => [k, value[k]]));
+}
+
