@@ -19,6 +19,7 @@ import subprocess
 import sys
 import unicodedata
 from datetime import datetime, timedelta
+from urllib.parse import quote
 
 BOT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BOT_DIR = os.path.join(BOT_ROOT, "bot")
@@ -165,6 +166,58 @@ def notificar(msg):
     subprocess.run(cmd, check=False, capture_output=True)
 
 
+CONFIRMACAO_RE = re.compile(
+    r"(meet\.google\.com|zoom\.us|teams\.microsoft\.com|calendly\.com|cal\.com|"
+    r"google\s+meet|microsoft\s+teams|agendad[oa]\s+para|marcad[oa]\s+para|"
+    r"\b\d{1,2}[:h]\d{2}\b|\b\d{1,2}/\d{1,2}(?:/\d{2,4})?\b|@\s*\w+\.?,?\s*\d{1,2})",
+    re.I,
+)
+
+
+def classificar_etapa_gmail(classe, trecho, empresa, email_data=None):
+    """Builds rich etapa_info metadata and clear notification text for Gmail matches."""
+    trecho = str(trecho or "").strip()
+    conf = None
+    if classe == "entrevista":
+        conf = "confirmada" if CONFIRMACAO_RE.search(trecho) else "possivel"
+    elif classe in ("etapa_teste", "proxima_etapa"):
+        conf = "confirmada"
+    etapa_nomes = {
+        "entrevista": (
+            "Entrevista confirmada por e-mail (data/link detectado)"
+            if conf == "confirmada"
+            else "Possível convite de entrevista (sem data/link confirmado)"
+        ),
+        "etapa_teste": "Etapa de teste / desafio técnico",
+        "proxima_etapa": "Avanço para próxima etapa",
+    }
+    meta = {
+        "etapa_nome": etapa_nomes.get(classe, classe),
+        "onde": "Gmail",
+        "onde_url": f"https://mail.google.com/mail/u/0/#search/{quote(str(empresa or ''))}",
+        "como_detectado": "gmail-status (caixa recente)",
+        "evidencia": trecho[:280],
+    }
+    if conf:
+        meta["confirmacao"] = conf
+    if email_data:
+        meta["data_detectada"] = str(email_data)[:10]
+
+    quando = f" (e-mail de {email_data[8:]}/{email_data[5:7]})" if email_data and len(email_data) >= 10 else ""
+    if classe == "entrevista":
+        if conf == "confirmada":
+            aviso = f"🎉 {empresa}: ENTREVISTA CONFIRMADA{quando} — data/link detectado no e-mail (confira o Gmail)"
+        else:
+            aviso = f"⚠️ {empresa}: possível convite de entrevista{quando} (sem data/link no trecho — conferir Gmail)"
+    elif classe == "etapa_teste":
+        aviso = f"📝 {empresa}: etapa de TESTES detectada{quando} — confira o Gmail e faça o teste na plataforma"
+    elif classe == "proxima_etapa":
+        aviso = f"👀 {empresa}: avanço para PRÓXIMA ETAPA{quando} — confira o Gmail"
+    else:
+        aviso = None
+    return meta, aviso
+
+
 def main(dry):
     d = json.load(open(APLICADAS, encoding="utf-8"))
     res = extrair()
@@ -205,12 +258,12 @@ def main(dry):
             continue
         mudou.append(f)
         if not dry:
+            meta, aviso = classificar_etapa_gmail(
+                f["classe"], f.get("trecho") or "", f.get("empresa") or "", f.get("email_data")
+            )
             subprocess.run([sys.executable, ESTADO, "--file", APLICADAS, "status",
-                            f["chave"], f["classe"], "", f.get("email_data") or ""], check=False)
-            quando = f" (e-mail de {f['email_data'][8:]}/{f['email_data'][5:7]})" if f.get("email_data") else ""
-            aviso = {"entrevista": f"🎉 {f['empresa']}: e-mail fala em ENTREVISTA{quando} — confira o Gmail",
-                     "etapa_teste": f"📝 {f['empresa']}: você passou para a etapa de TESTES{quando} — faça o teste na plataforma",
-                     "proxima_etapa": f"👀 {f['empresa']}: e-mail de próxima etapa{quando} — confira o Gmail"}.get(f["classe"])
+                            f["chave"], f["classe"], (f.get("trecho") or "")[:200], f.get("email_data") or "",
+                            "--meta", json.dumps(meta, ensure_ascii=False)], check=False)
             if aviso:
                 notificar(aviso)
     os.makedirs(os.path.dirname(SAIDA), exist_ok=True)

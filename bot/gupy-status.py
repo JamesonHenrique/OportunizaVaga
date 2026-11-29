@@ -162,7 +162,16 @@ def aplicar(cartoes, dry, ch=None):
         det = f"Gupy: {c['aba'].lower()}" + (f", progresso {c['progresso']}" if c["progresso"] else "")
         mudou.append(f"{a['chave']}: {atual} -> {novo} ({det})")
         if not dry:
-            subprocess.run(["python3", ESTADO_PY, "--file", APLICADAS, "status", a["chave"], novo, det],
+            meta = {
+                "etapa_nome": f"Gupy: {c['progresso'] or c['aba']}",
+                "onde": "Portal Gupy (Minhas candidaturas)",
+                "onde_url": a.get("url") or URL,
+                "como_detectado": "gupy-status (Minhas candidaturas)",
+                "evidencia": det,
+                "confirmacao": "confirmada",
+            }
+            subprocess.run(["python3", ESTADO_PY, "--file", APLICADAS, "status", a["chave"], novo, det, "",
+                            "--meta", json.dumps(meta, ensure_ascii=False)],
                            stdout=subprocess.DEVNULL, check=False)
     return mudou, iguais, sem_registro
 

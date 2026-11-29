@@ -305,6 +305,22 @@ def main(argv):
     if "--forcar" in args:
         forcar = True
         args = [a for a in args if a != "--forcar"]
+    meta = None
+    if "--meta" in args:
+        idx = args.index("--meta")
+        if idx + 1 < len(args):
+            raw_meta = args[idx + 1]
+            try:
+                parsed_meta = json.loads(raw_meta)
+                if isinstance(parsed_meta, dict):
+                    meta = parsed_meta
+                else:
+                    meta = {"valor": parsed_meta}
+            except ValueError:
+                meta = {"raw": str(raw_meta)[:400]}
+            args = args[:idx] + args[idx + 2:]
+        else:
+            args = [a for a in args if a != "--meta"]
     if cmd in ("dado", "resumo-candidato"):   # read-only, candidate data (not the state file)
         dados = json.load(open(arquivo_dados(), encoding="utf-8"))
         if cmd == "resumo-candidato":
@@ -478,11 +494,15 @@ def main(argv):
             h = {"de": rec.get("status"), "para": st, "em": datetime.now().astimezone().isoformat(timespec="seconds")}
             if len(args) > 3 and args[3]:
                 h["email_data"], h["fonte"] = args[3][:10], "gmail"
+            if meta:
+                h["etapa_info"] = meta
             rec.setdefault("historico_status", []).append(h)
         rec["status"] = st
         rec["followup_em"] = datetime.now().astimezone().isoformat(timespec="seconds")
         if len(args) > 2 and args[2]:
             rec["followup_msg"] = args[2][:400]
+        if meta:
+            rec["etapa_info"] = meta
     elif cmd == "set-campo":
         k, campo, val = args[0], args[1], parse(args[2])
         rec = next((a for a in d.get("aplicadas", []) if a.get("chave") == k), None)

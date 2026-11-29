@@ -83,10 +83,25 @@ def data_evento(trecho, hoje):
 def kit(a, evento):
     linhas = [f"🧰 {ATIVO[a['status']][0]} — {a.get('empresa')}",
               f"Vaga: {a.get('vaga') or '?'}"]
+    info = a.get("etapa_info") if isinstance(a.get("etapa_info"), dict) else {}
+    if info.get("etapa_nome"):
+        linhas.append(f"Etapa: {info['etapa_nome']}")
+    if a.get("status") == "entrevista":
+        conf = info.get("confirmacao")
+        if conf == "confirmada":
+            linhas.append("Confirmação: ✅ entrevista com data/link detectado")
+        elif conf == "possivel":
+            linhas.append("Confirmação: ⚠️ possível convite (sem data/link confirmado — conferir e-mail)")
     if evento:
         linhas.append(f"Quando: {evento[8:]}/{evento[5:7]} (veja o horário no convite do Gmail)")
+    if info.get("onde"):
+        linhas.append(f"Onde fazer: {info['onde']}" + (f" ({info['onde_url']})" if info.get("onde_url") else ""))
+    if info.get("como_detectado"):
+        linhas.append(f"Detectado por: {info['como_detectado']}")
+    if info.get("evidencia"):
+        linhas.append(f"Evidência: {info['evidencia'][:180]}")
     if a.get("url"):
-        linhas.append(f"Link: {a['url']}")
+        linhas.append(f"Link da vaga: {a['url']}")
     linhas.append(f"Como foi enviada: {a.get('como') or '?'} em {a.get('data') or '?'}")
     if a.get("cv"):
         linhas.append(f"CV enviado: {str(a['cv'])[:90]}")
