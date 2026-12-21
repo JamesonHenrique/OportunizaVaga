@@ -25,6 +25,15 @@
 - **Career OS contínuo:** `mx-1` (`<TAILSCALE_IP_MX1>:8787`) — conectado por **`~/.local/bin/career-hub-relay.py`** (`*/5` com `flock`), que sincroniza apenas eventos `OPORTUNIZAVAGA` e snapshot filtrado (`agents`, `hub_meta`, `ov_receipts`), eliminando o `LOCAL_FALLBACK` no painel.
 - *Nota honesta:* enquanto o broker permanecer em `mx`, se `mx` desligar, o `mx-1` preserva a operação do Career OS em fila local e o gatilho GAS 10 min segue coletando eventos na nuvem.
 
+## Auditoria real de qualidade e prontidão de cutover (Fase IX — MX-1 read-only)
+- **Integridade do banco (`career_os.sqlite3`):** `PRAGMA integrity_check: ok`.
+- **Reconciliação de cutover (`aplicadas.json` ↔ SQLite):** `LEGACY_APLICADAS_COUNT: 310` == `DB_APPLICATIONS: 310` (`CUTOVER_COUNTS_MATCH: True`), `162` Gupy históricas preservadas read-only. **Bloqueio único do cutover:** `handoff_runs: 0` (aguarda 3 ciclos reais de **G6**).
+- **Oportunidades (`9.363`):** `9.100` `LEAD`, `263` `CONFIRMADA_SEM_DATA`, `457` com `published_at`, `231` não-Gupy recentes (`≤14d`), `226` `gupy_blocked=1`.
+- **Radar empresarial (`620` organizações):** `0` marcadas `is_local_rn=1` e `0` com `careers_url` (backlog pronto para enriquecimento verificável sem invenção).
+- **Processos ativos (`34` prontos para Interview Lab):** `11 INTERVIEW`, `2 ASSESSMENT`, `21 NEXT_STAGE` (`interview_kits: 0`).
+- **Resume Studio (`60` fatos):** Wolfacilitates `18`, Duarte e Almeida `15`, Entre Mundos `11` (gap `4`), Painel de Máquinas `6` (gap `9`), Formação `3`, Projetos `2`, Competências `5`.
+- **Proteção de consolidação Agent Hub no MX-1:** `career-hub-relay.py` ganhou guarda `mx1_has_real_broker()` que detecta tabelas `events`/`audit_log` no MX-1 e auto-desativa a sobrescrita do snapshot caso a sessão NEXUM migre o broker real para lá.
+
 ## Ações humanas estritamente necessárias
 1. **BRIAN (ChatGPT):** enviar `# BRIAN — AGENT HUB INTEGRATION MANDATE` na conversa real do Brian e colar o relatório das 10 capacidades aqui/na sessão NEXUM.
 2. **MUSE (`https://muse.ai/`):** ativar o conector oficial **Google Drive** (1 clique OAuth) para eliminar `Needs approval` recorrente no Gmail.
