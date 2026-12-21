@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="pt-BR" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>OportunizaVaga Career OS — Painel Privado</title>
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body data-auth-state="authenticating">
+  <a class="skip-link" href="#main-content">Pular para o conteúdo principal</a>
+
+  <!-- Estado 1: Verificação inicial da sessão (nenhum conteúdo administrativo exposto) -->
+  <div id="boot-view" class="auth-shell" role="status" aria-live="polite">
+    <div class="auth-card">
+      <div class="brand-lockup">
+        <span class="brand-dot" aria-hidden="true"></span>
+        <span class="brand-name">OportunizaVaga</span>
+        <span class="brand-tag">Career OS</span>
+      </div>
+      <p class="auth-subtitle">Verificando sessão privada…</p>
+    </div>
+  </div>
+
+  <!-- Estado 2: Não autenticado / Sessão expirada / Erro de login (EXCLUSIVO) -->
+  <div id="login-view" class="auth-shell">
+    <div class="auth-card" role="region" aria-labelledby="login-title">
+      <div class="brand-lockup">
+        <span class="brand-dot" aria-hidden="true"></span>
+        <span class="brand-name">OportunizaVaga</span>
+        <span class="brand-tag">Career OS</span>
+      </div>
+      <h1 id="login-title" class="auth-title">Acesso Privado</h1>
+      <p class="auth-subtitle">
+        Ambiente operacional restrito à sua rede privada (localhost / Tailnet).
+        Informe o token local salvo em <code>career_os.token</code>.
+      </p>
+      <div id="login-banner" class="alert alert-error" role="alert" hidden></div>
+      <form id="login-form" class="auth-form" autocomplete="off">
+        <label for="token-inp" class="field-label">Token de acesso</label>
+        <input id="token-inp" name="token" type="password" class="input" required
+               autocomplete="current-password" placeholder="Cole seu token privado">
+        <button id="login-submit" type="submit" class="btn btn-primary btn-block">Entrar no Career OS</button>
+      </form>
+      <div class="auth-meta">
+        <span>Modo: shadow/prepare</span>
+        <span>·</span>
+        <span>Gupy nova: bloqueada</span>
+        <span>·</span>
+        <span>Custo adicional: R$ 0</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Estado 3: Autenticado (EXCLUSIVO — jamais visível sem sessão válida) -->
+  <div id="app-view" class="app-shell">
+    <aside class="sidebar" aria-label="Navegação principal">
+      <div class="sidebar-brand">
+        <span class="brand-dot" aria-hidden="true"></span>
+        <div>
+          <div class="brand-name">OportunizaVaga</div>
+          <div class="brand-sub">Career OS Privado</div>
+        </div>
+      </div>
+      <nav id="nav" class="sidebar-nav" aria-label="Seções do Career OS"></nav>
+      <div class="sidebar-footer">
+        <div class="sf-row">
+          <span class="status-dot" id="sf-dot" aria-hidden="true"></span>
+          <span id="sf-status">Conectado</span>
+        </div>
+        <small>UTC no banco · America/Fortaleza na UI</small>
+        <div class="sf-actions">
+          <button type="button" id="btn-theme" class="btn btn-ghost btn-sm" aria-label="Alternar tema claro/escuro">Tema</button>
+          <button type="button" id="btn-logout" class="btn btn-ghost btn-sm">Sair</button>
+        </div>
+      </div>
+    </aside>
+
+    <div class="workspace">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button type="button" id="btn-menu" class="btn btn-ghost btn-sm mobile-only" aria-expanded="false" aria-controls="nav">Menu</button>
+          <div class="breadcrumb">
+            <span class="crumb-group" id="crumb-group">OPERAR</span>
+            <span class="crumb-sep" aria-hidden="true">/</span>
+            <h1 id="page-title" class="page-title">Hoje</h1>
+          </div>
+        </div>
+        <div class="topbar-right">
+          <div id="top-badges" class="badge-group" aria-label="Estado do sistema"></div>
+          <button type="button" id="btn-refresh" class="btn btn-secondary btn-sm">Atualizar</button>
+          <button type="button" id="btn-pause" class="btn btn-danger btn-sm">Pausa global</button>
+        </div>
+      </header>
+
+      <main id="main-content" class="content" tabindex="-1">
+        <div id="flash" role="status" aria-live="polite"></div>
+        <section id="view" aria-live="polite"></section>
+      </main>
+    </div>
+  </div>
+
+  <script src="/static/app.js" defer></script>
+</body>
+</html>
