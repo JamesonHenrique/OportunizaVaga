@@ -456,3 +456,76 @@ def startup_recover(db: CareerDB) -> dict[str, Any]:
     ret = db.enforce_retention(audit_days=180)
     db.audit("runtime", "startup.recover", "engine", "career_os", {"leases": rec, "retention": ret})
     return {"ok": True, "leases_recovered": rec, "retention": ret, "ran_at_utc": now_utc_iso()}
+
+
+# ---------------------------------------------------------------------------
+# Fase III — Watchdog de anomalias operacionais (vivo sem progresso, RAM, disco, backup)
+# ---------------------------------------------------------------------------
+def check_health_anomalies(
+    db: CareerDB,
+    *,
+    max_backup_age_hours: int = 36,
+    max_tick_stale_hours: int = 2,
+    min_disk_free_pct: float = 10.0,
+) -> dict[str, Any]:
+    """Detecta falhas reais além de heartbeat simples (serviço vivo sem progresso, DLQ, disco, backup)."""
+    import shutil
+    anomalies: list[dict[str, Any]] = []
+    now_dt = now_utc()
+
+    ic = db.integrity_check()
+    if not ic["ok"]:
+        anomalies.append({"severity": "CRITICAL", "code": "DB_INTEGRITY_FAILED", "detail": str(ic)})
+
+    dlq_open = db.conn.execute("SELECT COUNT(*) FROM dead_letter_jobs WHERE resolved_at IS NULL").fetchone()[0]
+    if dlq_open > 0:
+        anomalies.append({"severity": "WARN", "code": "DLQ_OPEN", "detail": f"{dlq_open} job(s) na DLQ"})
+
+    unknown_sub = db.conn.execute("SELECT COUNT(*) FROM jobs WHERE status='UNKNOWN_SUBMISSION'").fetchone()[0]
+    if unknown_sub > 0:
+        anomalies.append({"severity": "CRITICAL", "code": "UNKNOWN_SUBMISSION_PENDING", "detail": f"{unknown_sub} ação(ões) externa(s) incerta(s)"})
+
+    open_circuits = db.conn.execute(
+        """SELECT s.name, sh.circuit_open_until FROM sources s
+           JOIN source_health sh ON sh.id=(SELECT MAX(id) FROM source_health WHERE source_id=s.id)
+           WHERE sh.circuit_open_until IS NOT NULL AND sh.circuit_open_until > ?""",
+        (now_dt.strftime("%Y-%m-%dT%H:%M:%SZ"),),
+    ).fetchall()
+    if open_circuits:
+        anomalies.append({"severity": "WARN", "code": "CIRCUITS_OPEN", "detail": ", ".join(r["name"] for r in open_circuits)})
+
+    # Serviço vivo sem progresso: checar último schedule.tick em audit_events
+    last_tick = db.conn.execute(
+        "SELECT occurred_at FROM audit_events WHERE action='schedule.tick' ORDER BY id DESC LIMIT 1"
+    ).fetchone()
+    if last_tick:
+        tdt = datetime.fromisoformat(last_tick["occurred_at"].replace("Z", "+00:00"))
+        age_h = (now_dt - tdt).total_seconds() / 3600.0
+        if age_h > max_tick_stale_hours:
+            anomalies.append({"severity": "WARN", "code": "TICK_STALE", "detail": f"último tick há {age_h:.1f}h"})
+
+    # Backup vencido
+    last_bk = db.conn.execute(
+        "SELECT occurred_at FROM audit_events WHERE action='db.backup' ORDER BY id DESC LIMIT 1"
+    ).fetchone()
+    if not last_bk:
+        anomalies.append({"severity": "WARN", "code": "BACKUP_MISSING", "detail": "nenhum backup registrado"})
+    else:
+        bdt = datetime.fromisoformat(last_bk["occurred_at"].replace("Z", "+00:00"))
+        bage_h = (now_dt - bdt).total_seconds() / 3600.0
+        if bage_h > max_backup_age_hours:
+            anomalies.append({"severity": "WARN", "code": "BACKUP_STALE", "detail": f"último backup há {bage_h:.1f}h"})
+
+    # Disco livre
+    if str(db.path) != ":memory:" and db.path.parent.exists():
+        du = shutil.disk_usage(db.path.parent)
+        free_pct = 100.0 * du.free / max(1, du.total)
+        if free_pct < min_disk_free_pct:
+            anomalies.append({"severity": "CRITICAL", "code": "LOW_DISK", "detail": f"livre {free_pct:.1f}%"})
+
+    return {
+        "ok": len([a for a in anomalies if a["severity"] == "CRITICAL"]) == 0,
+        "anomaly_count": len(anomalies),
+        "anomalies": anomalies,
+        "checked_at_utc": now_dt.strftime("%Y-%m-%dT%H:%M:%SZ"),
+    }

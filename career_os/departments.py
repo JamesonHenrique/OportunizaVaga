@@ -900,3 +900,120 @@ def compute_analytics_detailed(db: CareerDB) -> dict[str, Any]:
         "weekly_applications": [{"week": r["week"], "count": r["n"]} for r in reversed(by_week)],
         "dlq_failures_by_category": {r["cat"]: r["n"] for r in failures},
     }
+
+
+# ---------------------------------------------------------------------------
+# Fase III — Importador genérico de CV Markdown + Relatório Executivo
+# ---------------------------------------------------------------------------
+def import_cv_from_markdown(
+    db: CareerDB,
+    md_path: str | Path,
+    *,
+    provenance: str = "cv_base_privado",
+    dry_run: bool = False,
+) -> dict[str, Any]:
+    """Importa bullets estruturados (## Seção / ### Subseção / - Bullet) sem inventar fatos."""
+    text = Path(md_path).read_text(encoding="utf-8")
+    sec: str | None = None
+    sub: str | None = None
+    parsed: list[tuple[str, str | None, str]] = []
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if line.startswith("## "):
+            sec = line[3:].strip()
+            sub = None
+        elif line.startswith("### "):
+            sub = line[4:].strip()
+        elif line.startswith(("- ", "* ")) and sec:
+            stmt = line[2:].strip()
+            if stmt:
+                parsed.append((sec, sub, stmt))
+
+    inserted = 0
+    skipped = 0
+    now = now_utc_iso()
+    if not dry_run:
+        with db.tx():
+            for s, sb, stmt in parsed:
+                fid = stable_id("fact", s, sb or "", stmt[:120])
+                cur = db.conn.execute(
+                    """INSERT OR IGNORE INTO verified_cv_facts(
+                        id, section, experience_key, statement, tags_json, provenance, verified, created_at
+                    ) VALUES (?, ?, ?, ?, '[]', ?, 1, ?)""",
+                    (fid, s, sb, stmt, provenance, now),
+                )
+                if cur.rowcount:
+                    inserted += 1
+                else:
+                    skipped += 1
+            db._audit_in_tx("owner", "cv_facts.import_md", "verified_cv_facts", Path(md_path).name,
+                              {"parsed": len(parsed), "inserted": inserted, "skipped": skipped}, False, now)
+    else:
+        inserted = len(parsed)
+
+    # Contagem por experiência para apontar lacunas (<15 bullets) sem inventar
+    exp_counts: Counter[str] = Counter(sb for s, sb, _ in parsed if "EXPERIÊNCIA" in s.upper() and sb)
+    gaps = [
+        {"experience_key": ek, "bullets": cnt, "gap_to_15": max(0, 15 - cnt)}
+        for ek, cnt in sorted(exp_counts.items())
+        if cnt < 15
+    ]
+    return {
+        "dry_run": dry_run,
+        "parsed": len(parsed),
+        "inserted": inserted,
+        "skipped": skipped,
+        "experience_counts": dict(exp_counts),
+        "gaps_to_15_bullets": gaps,
+    }
+
+
+def executive_report(db: CareerDB, *, period: str = "daily") -> dict[str, Any]:
+    """Relatório executivo diário ou semanal (qualidade, conversão, recursos e próximas ações)."""
+    from datetime import timedelta
+    days = 7 if period == "weekly" else 1
+    cutoff = (now_utc() - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    an = compute_analytics_detailed(db)
+
+    new_opps = db.conn.execute("SELECT COUNT(*) FROM opportunities WHERE is_fixture=0 AND first_seen_at >= ?", (cutoff,)).fetchone()[0]
+    new_verified = db.conn.execute(
+        "SELECT COUNT(*) FROM opportunities WHERE is_fixture=0 AND verification_status='CONFIRMADA_RECENTE' AND first_seen_at >= ?",
+        (cutoff,),
+    ).fetchone()[0]
+    new_apps = db.conn.execute("SELECT COUNT(*) FROM applications WHERE is_fixture=0 AND created_at >= ?", (cutoff,)).fetchone()[0]
+    handoffs_period = db.conn.execute(
+        "SELECT agent, ack_status, COUNT(*) AS n FROM handoff_runs WHERE fixture=0 AND received_at >= ? GROUP BY agent, ack_status",
+        (cutoff,),
+    ).fetchall()
+    pending_approvals = db.conn.execute("SELECT COUNT(*) FROM approvals WHERE status='WAIT_APPROVAL'").fetchone()[0]
+    open_deadlines = db.conn.execute("SELECT COUNT(*) FROM deadlines WHERE status='OPEN'").fetchone()[0]
+    open_tasks = db.conn.execute("SELECT id, title, priority, owner_agent FROM tasks WHERE status='OPEN' ORDER BY priority ASC LIMIT 5").fetchall()
+    dlq_open = db.conn.execute("SELECT COUNT(*) FROM dead_letter_jobs WHERE resolved_at IS NULL").fetchone()[0]
+    orgs_total = db.conn.execute("SELECT COUNT(*) FROM organisations").fetchone()[0]
+    orgs_local = db.conn.execute("SELECT COUNT(*) FROM organisations WHERE is_local_rn=1").fetchone()[0]
+
+    return {
+        "schema": "CAREER_OS_EXECUTIVE_REPORT_v1",
+        "period": period,
+        "window_days": days,
+        "generated_at_utc": now_utc_iso(),
+        "operation_mode": db.get_config("operation_mode", "shadow"),
+        "metrics": {
+            "new_opportunities_period": new_opps,
+            "new_verified_recent_period": new_verified,
+            "new_applications_period": new_apps,
+            "applications_total": an["applications"]["total"],
+            "gupy_historical_readonly": an["applications"]["gupy_historical_readonly"],
+            "interview_rate_pct": an["applications"]["interview_rate_pct"],
+            "interview_rate_denominator": an["applications"]["interview_rate_denominator"],
+            "natal_rn_opportunities": an["natal_rn_coverage"],
+            "organisations_total": orgs_total,
+            "organisations_local_rn": orgs_local,
+            "pending_approvals": pending_approvals,
+            "open_deadlines": open_deadlines,
+            "dlq_open": dlq_open,
+        },
+        "handoffs_period": [dict(r) for r in handoffs_period],
+        "top_next_actions": [dict(r) for r in open_tasks],
+        "quality_note": "Métricas priorizam qualidade, verificação e entrevistas — não volume bruto.",
+    }

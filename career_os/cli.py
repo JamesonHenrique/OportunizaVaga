@@ -18,6 +18,8 @@ from .departments import (
     build_interview_kit,
     compute_analytics_detailed,
     diff_cv_versions,
+    executive_report,
+    import_cv_from_markdown,
     list_companies,
     list_cv_versions,
     prepare_application_package,
@@ -30,7 +32,9 @@ from .departments import (
 )
 from .handoff import export_agent_feedback, import_handoff, list_handoff_history, preview_handoff, reprocess_handoff_record
 from .importer import import_legacy_state, reconcile
+from .inbox import process_inbox
 from .orchestrator import (
+    check_health_anomalies,
     doctor,
     enqueue_job,
     get_budget_summary,
@@ -208,6 +212,24 @@ def build_parser() -> argparse.ArgumentParser:
     p_srv = sub.add_parser("serve", help="Inicia painel privado HTTP local/Tailscale")
     p_srv.add_argument("--host", default="127.0.0.1")
     p_srv.add_argument("--port", type=int, default=8787)
+    p_srv.add_argument("--allowed-origins", default="", help="Hostnames extras permitidos para CSRF (ex: mx.tail.ts.net)")
+
+    p_inb = sub.add_parser("inbox", help="Caixa de entrada privada Nível 1")
+    inb_sub = p_inb.add_subparsers(dest="inb_cmd", required=True)
+    p_ip = inb_sub.add_parser("process", help="Processa arquivos em inbox/pending/")
+    p_ip.add_argument("--base-dir", default=None)
+    p_ip.add_argument("--dry-run", action="store_true")
+    p_ip.add_argument("--allow-fixtures", action="store_true")
+
+    p_icv = sub.add_parser("import-cv-md", help="Importa bullets verificados de CV Markdown privado")
+    p_icv.add_argument("--file", required=True)
+    p_icv.add_argument("--provenance", default="cv_base_privado")
+    p_icv.add_argument("--dry-run", action="store_true")
+
+    p_rep = sub.add_parser("report", help="Relatório executivo diário/semanal")
+    p_rep.add_argument("--period", default="daily", choices=("daily", "weekly"))
+
+    sub.add_parser("watchdog", help="Detecta anomalias reais além de heartbeat")
 
     p_comp = sub.add_parser("companies", help="Banco de empresas")
     comp_sub = p_comp.add_subparsers(dest="comp_cmd", required=True)
@@ -377,13 +399,28 @@ def main(argv: list[str] | None = None) -> int:
                 return 0
         if args.cmd == "serve":
             from .server import create_server
-            httpd, info = create_server(args.db, host=args.host, port=args.port)
-            print(json.dumps({"serving": True, "url": f"http://{info['host']}:{info['port']}", "token_file": info["token_file"], "db_path": info["db_path"]}, ensure_ascii=False))
+            origins = [o.strip() for o in (args.allowed_origins or os.environ.get("CAREER_OS_ALLOWED_ORIGINS", "")).split(",") if o.strip()]
+            httpd, info = create_server(args.db, host=args.host, port=args.port, allowed_origins=origins)
+            print(json.dumps({"serving": True, "url": f"http://{info['host']}:{info['port']}", "token_file": info["token_file"], "db_path": info["db_path"], "allowed_origins": origins}, ensure_ascii=False))
             try:
                 httpd.serve_forever()
             except KeyboardInterrupt:
                 httpd.server_close()
             return 0
+        if args.cmd == "inbox" and args.inb_cmd == "process":
+            base = args.base_dir or str(Path(args.db).parent)
+            _out(process_inbox(db, base, allow_fixtures=args.allow_fixtures, dry_run=args.dry_run), args.json)
+            return 0
+        if args.cmd == "import-cv-md":
+            _out(import_cv_from_markdown(db, args.file, provenance=args.provenance, dry_run=args.dry_run), args.json)
+            return 0
+        if args.cmd == "report":
+            _out(executive_report(db, period=args.period), args.json)
+            return 0
+        if args.cmd == "watchdog":
+            res = check_health_anomalies(db)
+            _out(res, args.json)
+            return 0 if res.get("ok") else 2
     return 1
 
 

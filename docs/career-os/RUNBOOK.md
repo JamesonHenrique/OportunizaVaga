@@ -60,3 +60,11 @@ Depois acesse `http://127.0.0.1:8787` e informe o token salvo em `~/.local/share
 ./scripts/career --db "$DB" startup-recover
 ./scripts/career --db "$DB" observability
 ```
+
+## Fase III — Painel Persistente, Inbox N1 e Alertas
+- **Supervisor SysVinit/cron:** `scripts/career-keepalive.sh` (`@reboot` e `*/5 * * * *`), bind privado Tailscale (`<TAILSCALE_IP_MX1>:8787`, **zero** exposição pública/Funnel), log rotacionado em `~/.local/share/oportunizavaga/logs/server.log`.
+- **Acesso privado direto (desktop/celular na Tailnet):** `http://<TAILSCALE_IP_MX1>:8787` (autenticação por token em `~/.local/share/oportunizavaga/career_os.token`, `chmod 600`).
+- **HTTPS opcional via Tailscale Serve:** habilitar uma única vez no console Tailscale (`tailscale serve --bg --https=8787 http://127.0.0.1:8787`). Nunca usar Funnel.
+- **Inbox Nível 1 (`*/10 * * * *`):** deposite `.json`, `.csv` ou `.md` em `~/.local/share/oportunizavaga/inbox/pending/`; resultado em `processed/` ou `quarantine/` + ACK persistido em `ack/`.
+- **Watchdog (`7 * * * *`):** `scripts/career watchdog` verifica integridade DB, DLQ, `UNKNOWN_SUBMISSION`, circuitos abertos, staleness de `schedule tick`, backup vencido e disco livre.
+- **Resume Studio privado:** populado via `scripts/career import-cv-md --file ~/candidaturas/cv_base.md` diretamente no SQLite privado (zero PII no repositório OSS).

@@ -91,7 +91,14 @@ def _is_safe_bind_host(host: str) -> bool:
         return False
 
 
-def create_server(db_path: str | Path, *, host: str = "127.0.0.1", port: int = 8787, token: str | None = None) -> tuple[ThreadingHTTPServer, dict[str, Any]]:
+def create_server(
+    db_path: str | Path,
+    *,
+    host: str = "127.0.0.1",
+    port: int = 8787,
+    token: str | None = None,
+    allowed_origins: list[str] | None = None,
+) -> tuple[ThreadingHTTPServer, dict[str, Any]]:
     if not _is_safe_bind_host(host):
         raise ValueError(f"Bind recusado por política de segurança (exposição pública): {host}")
     dbp = Path(db_path)
@@ -101,6 +108,12 @@ def create_server(db_path: str | Path, *, host: str = "127.0.0.1", port: int = 8
         auth_token, tok_file = token, dbp.parent / "career_os.token"
     else:
         auth_token, tok_file = load_or_create_token(dbp)
+
+    origin_hosts = {host, "127.0.0.1", "localhost"}
+    for o in allowed_origins or []:
+        oh = o.strip().lower().rstrip(".")
+        if oh:
+            origin_hosts.add(oh)
 
     sessions: dict[str, str] = {}  # session_id -> csrf_token
 
@@ -182,7 +195,7 @@ def create_server(db_path: str | Path, *, host: str = "127.0.0.1", port: int = 8
                     origin = self.headers.get("Origin")
                     if origin:
                         op = urlparse(origin)
-                        if op.hostname not in (host, "127.0.0.1", "localhost"):
+                        if (op.hostname or "").lower().rstrip(".") not in origin_hosts:
                             return False, "Origin inválido (CSRF)"
                     hdr_csrf = self.headers.get("X-CSRF-Token", "")
                     if not hmac.compare_digest(hdr_csrf, csrf):
