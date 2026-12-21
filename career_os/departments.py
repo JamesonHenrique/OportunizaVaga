@@ -1017,3 +1017,151 @@ def executive_report(db: CareerDB, *, period: str = "daily") -> dict[str, Any]:
         "top_next_actions": [dict(r) for r in open_tasks],
         "quality_note": "Métricas priorizam qualidade, verificação e entrevistas — não volume bruto.",
     }
+
+
+# ---------------------------------------------------------------------------
+# Fase IV — Career Intelligence Engine, Radar Empresarial RN & Briefing Hoje
+# ---------------------------------------------------------------------------
+def career_intelligence_ranking(db: CareerDB, *, limit: int = 25, only_natal: bool = False) -> dict[str, Any]:
+    """Ranqueia oportunidades elegíveis (excluindo Gupy e encerradas) com explicação critério a critério."""
+    where = ["is_fixture=0", "gupy_blocked=0", "lifecycle_status NOT IN ('CLOSED','BLOCKED','BLOCKED_GUPY','EXPIRED','FILTERED')"]
+    params: list[Any] = []
+    if only_natal:
+        where.append("(lower(coalesce(location,'')) LIKE '%natal%' OR lower(coalesce(location,'')) LIKE '%parnamirim%' OR lower(coalesce(location,'')) LIKE '%rn%')")
+    rows = db.conn.execute(
+        f"SELECT * FROM opportunities WHERE {' AND '.join(where)} ORDER BY last_seen_at DESC LIMIT 200",
+        tuple(params),
+    ).fetchall()
+    ranked: list[dict[str, Any]] = []
+    for r in rows:
+        opp = dict(r)
+        sc = score_opportunity(db, opp, persist=False)
+        if not sc["eligible"]:
+            continue
+        ranked.append({
+            "id": opp["id"],
+            "title": opp["title"],
+            "company_name": opp["company_name"],
+            "location": opp["location"],
+            "work_mode": opp["work_mode"],
+            "verification_status": opp["verification_status"],
+            "published_at": opp["published_at"],
+            "canonical_url": opp["canonical_url"],
+            "score": sc["total_score"],
+            "priority": sc["priority"],
+            "recency_bucket": sc["recency_bucket"],
+            "review_required": sc["review_required"],
+            "review_flags": sc["review_flags"],
+            "breakdown": sc["breakdown"],
+            "confidence_label": "CONFIRMADA" if opp["verification_status"].startswith("CONFIRMADA") else "HIPOTESE_LEAD",
+        })
+    ranked.sort(key=lambda x: (x["score"], 1 if x["confidence_label"] == "CONFIRMADA" else 0), reverse=True)
+    return {
+        "evaluated": len(rows),
+        "eligible_count": len(ranked),
+        "items": ranked[:max(1, min(100, int(limit)))],
+        "note": "Scores explicados por critério; não representam probabilidade de contratação.",
+    }
+
+
+def companies_radar(db: CareerDB) -> dict[str, Any]:
+    """Separa explicitamente empresas verificadas de Natal/RM, remotas e sem local confirmado.
+    Nunca trata automaticamente organizações importadas como empresas locais de Natal.
+    """
+    rows = db.conn.execute(
+        """SELECT o.id, o.name, o.city, o.state, o.sector, o.website_url, o.careers_url,
+                  o.is_local_rn, o.hiring_hypothesis, o.last_verified_at,
+                  (SELECT COUNT(*) FROM opportunities op WHERE op.organisation_id=o.id AND op.is_fixture=0) AS opp_count,
+                  (SELECT COUNT(*) FROM opportunities op WHERE op.organisation_id=o.id AND op.is_fixture=0 AND op.verification_status='CONFIRMADA_RECENTE') AS recent_count
+           FROM organisations o"""
+    ).fetchall()
+    buckets: dict[str, list[dict[str, Any]]] = {
+        "natal_verificada": [],
+        "rm_verificada": [],
+        "remota_nacional": [],
+        "sem_local_confirmado": [],
+    }
+    with_careers = 0
+    with_recent = 0
+    for r in rows:
+        item = dict(r)
+        if item["careers_url"]:
+            with_careers += 1
+        if item["recent_count"] > 0:
+            with_recent += 1
+        city = str(item["city"] or "").lower()
+        state = str(item["state"] or "").lower()
+        if item["is_local_rn"] and ("natal" in city or not city):
+            buckets["natal_verificada"].append(item)
+        elif item["is_local_rn"] or any(c in city for c in ("parnamirim", "macaiba", "macaíba", "sao goncalo", "são gonçalo", "extremoz")):
+            buckets["rm_verificada"].append(item)
+        elif state and state != "rn":
+            buckets["remota_nacional"].append(item)
+        else:
+            buckets["sem_local_confirmado"].append(item)
+    return {
+        "total": len(rows),
+        "counts": {k: len(v) for k, v in buckets.items()},
+        "with_careers_url": with_careers,
+        "with_recent_opportunities": with_recent,
+        "buckets": {k: sorted(v, key=lambda x: (-x["recent_count"], -x["opp_count"], x["name"]))[:50] for k, v in buckets.items()},
+        "note": "Organizações sem cidade/estado verificados permanecem em 'sem_local_confirmado'.",
+    }
+
+
+def today_briefing(db: CareerDB) -> dict[str, Any]:
+    """Responde objetivamente às 9 perguntas da tela Hoje."""
+    from .orchestrator import check_health_anomalies
+    an = compute_analytics_detailed(db)
+    rank = career_intelligence_ranking(db, limit=5)
+    rank_natal = career_intelligence_ranking(db, limit=5, only_natal=True)
+    wd = check_health_anomalies(db)
+    pending_approvals = [
+        dict(r) for r in db.conn.execute(
+            "SELECT id, action_type, opportunity_id, payload_hash, requested_at FROM approvals WHERE status='WAIT_APPROVAL' ORDER BY requested_at ASC LIMIT 5"
+        ).fetchall()
+    ]
+    open_deadlines = [
+        dict(r) for r in db.conn.execute(
+            "SELECT id, kind, title, due_at FROM deadlines WHERE status='OPEN' ORDER BY due_at ASC LIMIT 5"
+        ).fetchall()
+    ]
+    upcoming_interviews = [
+        dict(r) for r in db.conn.execute(
+            "SELECT id, stage, scheduled_at, location_or_mode, status FROM interviews WHERE status='SCHEDULED' ORDER BY scheduled_at ASC LIMIT 5"
+        ).fetchall()
+    ]
+    active_processes = db.conn.execute(
+        "SELECT COUNT(*) FROM applications WHERE is_fixture=0 AND status IN ('IN_REVIEW','NEXT_STAGE','INTERVIEW','ASSESSMENT')"
+    ).fetchone()[0]
+    agents = [
+        dict(r) for r in db.conn.execute(
+            "SELECT agent_id, status, last_delivery_at, last_error FROM agent_status ORDER BY agent_id"
+        ).fetchall()
+    ]
+    next_action = (
+        f"Revisar {len(pending_approvals)} aprovação(ões) WAIT_APPROVAL"
+        if pending_approvals
+        else (
+            f"Verificar {len(upcoming_interviews)} entrevista(s) agendada(s)"
+            if upcoming_interviews
+            else (
+                "Ativar entregas reais de MUSE, BRIAN e GEMINI_03 (G6 pendente)"
+                if not any(a["status"] == "ENTREGA COMPROVADA" for a in agents if a["agent_id"] in ("MUSE", "BRIAN", "GEMINI_03"))
+                else "Revisar top oportunidades elegíveis no Radar"
+            )
+        )
+    )
+    return {
+        "what_to_do_today": pending_approvals,
+        "new_verified_opportunities": an["opportunities"]["recent_verified"],
+        "priority_opportunities": rank["items"],
+        "natal_priority_opportunities": rank_natal["items"],
+        "active_processes_count": active_processes,
+        "applications_summary": an["applications"],
+        "upcoming_interviews": upcoming_interviews,
+        "open_deadlines": open_deadlines,
+        "agents": agents,
+        "health": wd,
+        "next_action": next_action,
+    }

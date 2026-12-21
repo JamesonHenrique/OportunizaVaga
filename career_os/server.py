@@ -30,8 +30,11 @@ from .departments import (
     add_cv_fact,
     approve_action,
     build_interview_kit,
+    career_intelligence_ranking,
+    companies_radar,
     compute_analytics_detailed,
     diff_cv_versions,
+    executive_report,
     list_application_timeline,
     list_applications_kanban,
     list_companies,
@@ -44,8 +47,10 @@ from .departments import (
     save_cv_version,
     search_opportunities,
     set_contact_opt_out,
+    today_briefing,
     upsert_company,
 )
+from .notifier import send_notification, telegram_status
 from .handoff import (
     MAX_PAYLOAD_BYTES,
     export_agent_feedback,
@@ -226,6 +231,57 @@ def create_server(
                         return self._send_json(200, doctor(db))
                     if p.path == "/api/digest":
                         return self._send_json(200, _export_digest(db))
+                    if p.path == "/api/today":
+                        return self._send_json(200, today_briefing(db))
+                    if p.path == "/api/intelligence/ranking":
+                        return self._send_json(200, career_intelligence_ranking(db, only_natal=(qs.get("natal") or [""])[0] == "1"))
+                    if p.path == "/api/companies/radar":
+                        return self._send_json(200, companies_radar(db))
+                    if p.path == "/api/reports/executive":
+                        per = (qs.get("period") or ["daily"])[0]
+                        return self._send_json(200, executive_report(db, period="weekly" if per == "weekly" else "daily"))
+                    if p.path == "/api/notify/status":
+                        return self._send_json(200, telegram_status())
+                    if p.path == "/api/agents/center":
+                        root_dir = Path(__file__).resolve().parent.parent
+                        pdir = root_dir / "docs" / "career-os" / "prompts"
+                        if not pdir.exists():
+                            pdir = Path(dbp).parent / "runtime" / "docs" / "career-os" / "prompts"
+                        ag_rows = {
+                            r["agent_id"]: dict(r)
+                            for r in db.conn.execute("SELECT * FROM agent_status ORDER BY agent_id").fetchall()
+                        }
+                        defs = [
+                            ("MUSE", "Talent Discovery & Process Intelligence", "09:11 / 22:40 (America/Fortaleza)", "MUSE.md"),
+                            ("BRIAN", "Chief Career Operations Officer", "12:45 / 23:15 (America/Fortaleza)", "BRIAN.md"),
+                            ("GEMINI_03", "Market Intelligence & Career Development", "07:00 / 17:30 (America/Fortaleza) ou sob demanda", "GEMINI_03.md"),
+                        ]
+                        cards = []
+                        for aid, role, sched, fname in defs:
+                            fp = pdir / fname
+                            prompt_txt = fp.read_text(encoding="utf-8") if fp.exists() else ""
+                            row = ag_rows.get(aid, {})
+                            hist = list_handoff_history(db, agent=aid, limit=5)
+                            cards.append({
+                                "agent_id": aid,
+                                "role": role,
+                                "expected_schedule": sched,
+                                "status": row.get("status", "NÃO CONFIGURADO"),
+                                "last_delivery_at": row.get("last_delivery_at"),
+                                "last_run_id": row.get("last_run_id"),
+                                "last_error": row.get("last_error"),
+                                "transport": "Nível 0 (manual painel) + Nível 1 (inbox privada)",
+                                "prompt_available": bool(prompt_txt),
+                                "prompt_markdown": prompt_txt,
+                                "recent_runs": hist,
+                                "activation_steps": [
+                                    f"Copiar prompt atualizado de {aid} e enviar na conversa existente (sem duplicar agendamentos).",
+                                    "Solicitar primeira execução retornando JSON OPORTUNIZAVAGA_HANDOFF_v1.",
+                                    "Importar em Agents HQ (Preview → Importar) ou salvar em inbox/pending/.",
+                                    "Confirmar ACK persistido no histórico.",
+                                ],
+                            })
+                        return self._send_json(200, {"schema_name": "OPORTUNIZAVAGA_HANDOFF_v1", "agents": cards})
                     if p.path == "/api/observability":
                         return self._send_json(200, get_observability_metrics(db))
                     if p.path == "/api/analytics":
@@ -313,10 +369,11 @@ def create_server(
                     sid = secrets.token_urlsafe(24)
                     csrf = secrets.token_urlsafe(24)
                     sessions[sid] = csrf
+                    secure_flag = "; Secure" if self.headers.get("X-Forwarded-Proto", "").lower() == "https" else ""
                     return self._send_json(
                         200,
                         {"authenticated": True, "csrf_token": csrf},
-                        extra_headers={"Set-Cookie": f"career_sid={sid}; HttpOnly; SameSite=Strict; Path=/"},
+                        extra_headers={"Set-Cookie": f"career_sid={sid}; HttpOnly; SameSite=Strict; Path=/{secure_flag}"},
                     )
                 if p.path == "/api/auth/logout":
                     sid = self._get_cookie("career_sid")
@@ -406,6 +463,9 @@ def create_server(
                         bk = db.backup(dest)
                         rv = CareerDB.restore_verify(dest)
                         return self._send_json(200, {**bk, "restore_verify_ok": rv["ok"]})
+                    if p.path == "/api/notify/test":
+                        res = send_notification(db, str(body.get("message") or "Teste operacional Career OS."), category="TEST", urgency="INFO", dedup_key=body.get("dedup_key"))
+                        return self._send_json(200, res)
                 return self._send_json(404, {"error": "Rota não encontrada"})
             except OverflowError as exc:
                 return self._send_json(413, {"error": str(exc)})
