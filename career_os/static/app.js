@@ -662,7 +662,7 @@ async function renderAgentes(v, doc) {
   });
 }
 
-const HUB_RECIPIENTS = ['MUSE', 'GEMINI_03', 'BRIAN', 'DEXTER_CODEX', 'CODEX_DEXTER'];
+const HUB_RECIPIENTS = ['MUSE', 'GEMINI_03', 'CODEX_DEXTER', 'BRIAN'];
 
 async function renderAgentHub(v) {
   const [st, hs, conv] = await Promise.all([
