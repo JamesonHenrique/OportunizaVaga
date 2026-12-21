@@ -27,6 +27,7 @@ import DiscoveryPanel from '@/components/dashboard/DiscoveryPanel';
 import TelegramPanel from '@/components/dashboard/TelegramPanel';
 import YieldPanel from '@/components/dashboard/YieldPanel';
 import RotationHealthPanel from '@/components/dashboard/RotationHealthPanel';
+import CareerOsPanel from '@/components/dashboard/CareerOsPanel';
 
 // v2: the overview is now a real tab ("inicio"), so v1 values (default "candidaturas") are not reused.
 const ABA_KEY = 'monitor:aba:v2';
@@ -392,6 +393,7 @@ export default function Dashboard() {
     { id: 'candidaturas', rotulo: 'Candidaturas', curto: 'Envios', conta: temLista ? aplicadas.length : undefined },
     { id: 'bloqueios', rotulo: 'Bloqueios', conta: totalBloqueios, alerta: aguardandoLogin.length > 0 || precisaAcao.length > 0 },
     { id: 'robo', rotulo: 'Automação', curto: 'Robô', alerta: pills.some(p => p.tom === 'bad') || semSinal },
+    { id: 'career-os', rotulo: 'Career OS', curto: 'Career' },
     ...(d.linkedin ? [{ id: 'linkedin', rotulo: 'LinkedIn', conta: convites.length }] : []),
     ...(d.telegram ? [{ id: 'telegram', rotulo: 'Telegram' }] : []),
   ];
@@ -496,6 +498,7 @@ export default function Dashboard() {
                 </div>
               </>
             )}
+            {abaAtiva === 'career-os' && <CareerOsPanel careerOs={d.careerOs} modo={modo} />}
             {abaAtiva === 'linkedin' && <InvitesPanel convites={convites} bloqueios={d.linkedin?.bloqueios || []} convitesHoje={loops.linkedin?.convitesHoje ?? 0} limiteDiario={d.linkedin?.limiteDiario} hoje={hojeYmd} loop={loops.linkedin} />}
             {abaAtiva === 'telegram' && <TelegramPanel telegram={d.telegram} agora={agora} />}
           </section>
