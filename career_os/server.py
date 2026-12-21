@@ -17,11 +17,14 @@ import ipaddress
 import json
 import os
 import secrets
+import time
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlparse
+
+from .agent_hub_bridge import get_agent_hub_status, pull_oportunizavaga_events
 
 from .cli import _export_digest
 from .db import CareerDB
@@ -60,9 +63,16 @@ from .handoff import (
     reprocess_handoff_record,
 )
 from .orchestrator import doctor, get_observability_metrics, list_dlq, replay_dlq, schedule_tick
-from .private_ui import PRIVATE_UI_HTML
+from .private_ui import PRIVATE_UI_HTML, STATIC_DIR
 
 EXPORT_ALLOWLIST = {"applications", "opportunities", "organisations", "contacts", "handoff_runs", "tasks", "dead_letter_jobs"}
+STATIC_ALLOWLIST = {
+    "/static/app.css": ("app.css", "text/css; charset=utf-8"),
+    "/static/app.js": ("app.js", "application/javascript; charset=utf-8"),
+}
+SESSION_TTL_SECONDS = 8 * 3600
+LOGIN_MAX_FAILS = 10
+LOGIN_WINDOW_SECONDS = 300
 
 
 def load_or_create_token(db_path: Path) -> tuple[str, Path]:
@@ -120,7 +130,8 @@ def create_server(
         if oh:
             origin_hosts.add(oh)
 
-    sessions: dict[str, str] = {}  # session_id -> csrf_token
+    sessions: dict[str, dict[str, Any]] = {}  # session_id -> {csrf, expires_at}
+    login_failures: dict[str, list[float]] = {}  # client_ip -> timestamps
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, fmt: str, *args: Any) -> None:
@@ -133,7 +144,7 @@ def create_server(
             self.send_header("Referrer-Policy", "no-referrer")
             self.send_header(
                 "Content-Security-Policy",
-                "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'",
+                "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'",
             )
 
         def _send_json(self, code: int, obj: Any, *, extra_headers: dict[str, str] | None = None) -> None:
@@ -186,44 +197,53 @@ def create_server(
             m = c.get(name)
             return m.value if m else None
 
-        def _auth(self, *, require_csrf: bool = False) -> tuple[bool, str | None]:
+        def _auth(self, *, require_csrf: bool = False) -> tuple[bool, str | None, str | None]:
             auth_hdr = self.headers.get("Authorization", "")
             if auth_hdr.startswith("Bearer "):
                 cand = auth_hdr[7:].strip()
                 if hmac.compare_digest(cand, auth_token):
-                    return True, None
+                    return True, None, None
             sid = self._get_cookie("career_sid")
             if sid and sid in sessions:
-                csrf = sessions[sid]
+                sess = sessions[sid]
+                if time.time() > float(sess["expires_at"]):
+                    sessions.pop(sid, None)
+                    return False, "Sessão expirada", "SESSION_EXPIRED"
+                csrf = str(sess["csrf"])
                 if require_csrf:
-                    # Origin check se enviado
                     origin = self.headers.get("Origin")
                     if origin:
                         op = urlparse(origin)
                         if (op.hostname or "").lower().rstrip(".") not in origin_hosts:
-                            return False, "Origin inválido (CSRF)"
+                            return False, "Origin inválido (CSRF)", "CSRF_ERROR"
                     hdr_csrf = self.headers.get("X-CSRF-Token", "")
                     if not hmac.compare_digest(hdr_csrf, csrf):
-                        return False, "CSRF token ausente ou inválido"
-                return True, csrf
-            return False, "Não autenticado"
+                        return False, "CSRF token ausente ou inválido", "CSRF_ERROR"
+                return True, csrf, None
+            return False, "Não autenticado", "UNAUTHENTICATED"
 
         def do_GET(self) -> None:  # noqa: N802
             p = urlparse(self.path)
             qs = parse_qs(p.query)
             if p.path == "/" or p.path == "/index.html":
                 return self._send_bytes(200, PRIVATE_UI_HTML.encode("utf-8"), "text/html; charset=utf-8")
+            if p.path == "/favicon.ico":
+                return self._send_bytes(204, b"", "image/x-icon")
+            if p.path in STATIC_ALLOWLIST:
+                fname, ctype = STATIC_ALLOWLIST[p.path]
+                fpath = STATIC_DIR / fname
+                return self._send_bytes(200, fpath.read_bytes(), ctype, extra_headers={"Cache-Control": "no-cache"})
             if p.path == "/api/health":
                 return self._send_json(200, {"ok": True, "service": "career-os-private"})
             if p.path == "/api/auth/session":
-                ok, csrf = self._auth(require_csrf=False)
+                ok, csrf, code = self._auth(require_csrf=False)
                 if not ok:
-                    return self._send_json(401, {"authenticated": False})
+                    return self._send_json(200, {"authenticated": False, "expired": code == "SESSION_EXPIRED"})
                 return self._send_json(200, {"authenticated": True, "csrf_token": csrf})
 
-            ok, err = self._auth(require_csrf=False)
+            ok, err, code = self._auth(require_csrf=False)
             if not ok:
-                return self._send_json(401, {"error": err})
+                return self._send_json(401, {"error": err, "code": code})
 
             try:
                 with CareerDB(dbp) as db:
@@ -242,6 +262,11 @@ def create_server(
                         return self._send_json(200, executive_report(db, period="weekly" if per == "weekly" else "daily"))
                     if p.path == "/api/notify/status":
                         return self._send_json(200, telegram_status())
+                    if p.path == "/api/agent-hub/status":
+                        return self._send_json(200, get_agent_hub_status())
+                    if p.path == "/api/handoff/schema":
+                        from .handoff import DEFAULT_SCHEMA_PATH
+                        return self._send_bytes(200, DEFAULT_SCHEMA_PATH.read_bytes(), "application/json; charset=utf-8")
                     if p.path == "/api/agents/center":
                         root_dir = Path(__file__).resolve().parent.parent
                         pdir = root_dir / "docs" / "career-os" / "prompts"
@@ -362,17 +387,25 @@ def create_server(
             p = urlparse(self.path)
             try:
                 if p.path == "/api/auth/login":
+                    cip = self.client_address[0] if self.client_address else "unknown"
+                    now_ts = time.time()
+                    fails = [t for t in login_failures.get(cip, []) if now_ts - t < LOGIN_WINDOW_SECONDS]
+                    if len(fails) >= LOGIN_MAX_FAILS:
+                        return self._send_json(429, {"error": "Muitas tentativas inválidas. Aguarde alguns minutos."})
                     body = self._read_json()
                     cand = str(body.get("token") or "")
                     if not hmac.compare_digest(cand, auth_token):
+                        fails.append(now_ts)
+                        login_failures[cip] = fails
                         return self._send_json(401, {"error": "Token inválido"})
+                    login_failures.pop(cip, None)
                     sid = secrets.token_urlsafe(24)
                     csrf = secrets.token_urlsafe(24)
-                    sessions[sid] = csrf
+                    sessions[sid] = {"csrf": csrf, "expires_at": now_ts + SESSION_TTL_SECONDS}
                     secure_flag = "; Secure" if self.headers.get("X-Forwarded-Proto", "").lower() == "https" else ""
                     return self._send_json(
                         200,
-                        {"authenticated": True, "csrf_token": csrf},
+                        {"authenticated": True, "csrf_token": csrf, "expires_in": SESSION_TTL_SECONDS},
                         extra_headers={"Set-Cookie": f"career_sid={sid}; HttpOnly; SameSite=Strict; Path=/{secure_flag}"},
                     )
                 if p.path == "/api/auth/logout":
@@ -385,9 +418,9 @@ def create_server(
                         extra_headers={"Set-Cookie": "career_sid=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0"},
                     )
 
-                ok, err = self._auth(require_csrf=True)
+                ok, err, code = self._auth(require_csrf=True)
                 if not ok:
-                    return self._send_json(401 if err == "Não autenticado" else 403, {"error": err})
+                    return self._send_json(401 if code in ("UNAUTHENTICATED", "SESSION_EXPIRED") else 403, {"error": err, "code": code})
 
                 body = self._read_json()
                 with CareerDB(dbp) as db:
@@ -466,6 +499,8 @@ def create_server(
                     if p.path == "/api/notify/test":
                         res = send_notification(db, str(body.get("message") or "Teste operacional Career OS."), category="TEST", urgency="INFO", dedup_key=body.get("dedup_key"))
                         return self._send_json(200, res)
+                    if p.path == "/api/agent-hub/sync":
+                        return self._send_json(200, pull_oportunizavaga_events(db, dry_run=bool(body.get("dry_run"))))
                 return self._send_json(404, {"error": "Rota não encontrada"})
             except OverflowError as exc:
                 return self._send_json(413, {"error": str(exc)})
