@@ -662,7 +662,130 @@ async function renderAgentes(v, doc) {
   });
 }
 
+const HUB_RECIPIENTS = ['MUSE', 'GEMINI_03', 'BRIAN', 'DEXTER_CODEX', 'CODEX_DEXTER'];
+
 async function renderAgentHub(v) {
+  const [st, hs, conv] = await Promise.all([
+    api('/api/agent-hub/status'), api('/api/hub/status'), api('/api/hub/conversations'),
+  ]);
+  const opts = HUB_RECIPIENTS.map(r => `<option value="${esc(r)}">${esc(r)}</option>`).join('');
+  const health = hs.hub_agent_health || {};
+  v.innerHTML = `
+    <div class="panel">
+      <div class="panel-head">
+        <h2>Agent Hub 2.0 — Mensageria do Career OS</h2>
+        <span class="badge ${hs.hub_present ? 'badge-ok' : 'badge-warn'}">${hs.hub_present ? 'Hub local presente' : 'Hub ausente neste host (relay local)'}</span>
+      </div>
+      <p class="lead">${esc(hs.honesty_note)} Namespace fixo <b>OPORTUNIZAVAGA</b>; NEXUM nunca é lido nem endereçado.</p>
+      <div class="kpi-grid">
+        <div class="kpi-card"><div class="kpi-label">Mensagens por estado</div><div class="kpi-sub"><code>${esc(JSON.stringify(hs.messages_by_state))}</code></div></div>
+        <div class="kpi-card"><div class="kpi-label">Delegações</div><div class="kpi-sub"><code>${esc(JSON.stringify(hs.delegations_by_status))}</code></div></div>
+        <div class="kpi-card"><div class="kpi-label">Registro do Hub</div><div class="kpi-sub"><code>${esc(JSON.stringify(health))}</code></div></div>
+        <div class="kpi-card"><div class="kpi-label">Kill switch do Hub</div><div class="kpi-value">${hs.hub_kill_switch ? 'ON' : 'off'}</div></div>
+      </div>
+      <div class="form-row">
+        <button type="button" class="btn btn-primary btn-sm" id="btn-hub-pull">Sincronizar (relay + recebidas + recibos)</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="btn-hub-sync">Handoffs do Hub (dry-run)</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="btn-hub-sync-real">Importar handoffs OPORTUNIZAVAGA</button>
+      </div>
+      <div id="hub-out"></div>
+    </div>
+
+    <div class="split-2">
+      <div class="panel">
+        <div class="panel-head"><h2>Enviar mensagem</h2></div>
+        <form id="hub-msg-form" class="form-row">
+          <select class="select" name="recipient">${opts}</select>
+          <input class="input" name="subject" placeholder="Assunto" required>
+          <textarea class="textarea" name="text" placeholder="Mensagem (dado, nunca comando)" required></textarea>
+          <button type="submit" class="btn btn-primary btn-sm">Enviar</button>
+        </form>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><h2>Delegar tarefa</h2></div>
+        <form id="hub-del-form" class="form-row">
+          <select class="select" name="assignee">${opts}</select>
+          <input class="input" name="title" placeholder="Título (ex: Mapear empresas de TI em Natal)" required>
+          <textarea class="textarea" name="instructions" placeholder="Instruções e critérios de aceite" required></textarea>
+          <button type="submit" class="btn btn-primary btn-sm">Delegar</button>
+        </form>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head"><h2>Conversas e delegações (${conv.items.length})</h2></div>
+      ${conv.items.length ? `<div class="table-wrap"><table>
+        <thead><tr><th>Assunto</th><th>Participantes</th><th>Msgs</th><th>Delegação</th><th>Última</th><th></th></tr></thead>
+        <tbody>${conv.items.map(c => `<tr>
+          <td>${esc(c.subject || c.correlation_id)}</td>
+          <td>${esc(c.senders)} → ${esc(c.recipients)}</td>
+          <td>${c.messages} (${c.inbound} recebidas)</td>
+          <td>${c.delegation_status ? `<span class="badge badge-info">${esc(c.delegation_status)}</span>` : '—'}</td>
+          <td>${esc(fmtDate(c.last_at))}</td>
+          <td><button type="button" class="btn btn-secondary btn-sm" data-conv="${esc(c.correlation_id)}">Abrir</button></td>
+        </tr>`).join('')}</tbody></table></div>`
+        : emptyState('Nenhuma conversa ainda', 'Envie uma mensagem ou delegue uma tarefa. Nenhuma resposta é simulada: agentes só respondem quando um transporte real entregar o evento.')}
+      <div id="hub-conv-detail"></div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head"><h2>Estado do bridge de handoffs</h2></div>
+      <pre class="codebox">${esc(JSON.stringify(st, null, 2))}</pre>
+    </div>`;
+
+  document.getElementById('hub-msg-form').addEventListener('submit', async e => {
+    e.preventDefault();
+    const f = e.target;
+    try {
+      const r = await api('/api/hub/send', { method: 'POST', body: JSON.stringify({ recipient: f.recipient.value, subject: f.subject.value, text: f.text.value }) });
+      flash(`Mensagem ${r.sent ? 'registrada' : 'não enviada'} (${r.delivery_state || r.reason}). ${(r.warnings || []).join(' ')}`, r.sent ? 'ok' : 'info');
+      loadArea('hub');
+    } catch (err) { flash(err.message, 'err'); }
+  });
+  document.getElementById('hub-del-form').addEventListener('submit', async e => {
+    e.preventDefault();
+    const f = e.target;
+    try {
+      const r = await api('/api/hub/delegate', { method: 'POST', body: JSON.stringify({ assignee: f.assignee.value, title: f.title.value, instructions: f.instructions.value }) });
+      flash(`Delegação ${r.status} (${r.delivery_state}). ${(r.warnings || []).join(' ')}`);
+      loadArea('hub');
+    } catch (err) { flash(err.message, 'err'); }
+  });
+  document.getElementById('btn-hub-pull').addEventListener('click', async () => {
+    try {
+      const r = await api('/api/hub/pull', { method: 'POST', body: '{}' });
+      document.getElementById('hub-out').innerHTML = `<pre class="codebox">${esc(JSON.stringify(r, null, 2))}</pre>`;
+    } catch (err) { flash(err.message, 'err'); }
+  });
+  document.getElementById('btn-hub-sync').addEventListener('click', async () => {
+    const r = await api('/api/agent-hub/sync', { method: 'POST', body: JSON.stringify({ dry_run: true }) });
+    document.getElementById('hub-out').innerHTML = `<pre class="codebox">${esc(JSON.stringify(r, null, 2))}</pre>`;
+  });
+  document.getElementById('btn-hub-sync-real').addEventListener('click', async () => {
+    const r = await api('/api/agent-hub/sync', { method: 'POST', body: JSON.stringify({ dry_run: false }) });
+    document.getElementById('hub-out').innerHTML = `<pre class="codebox">${esc(JSON.stringify(r, null, 2))}</pre>`;
+    flash(`Sync Agent Hub concluído: ${r.accepted ?? 0} aceito(s).`);
+  });
+  v.querySelectorAll('[data-conv]').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const d = await api('/api/hub/conversation?id=' + encodeURIComponent(btn.dataset.conv));
+      document.getElementById('hub-conv-detail').innerHTML = `
+        <h3>Conversa ${esc(d.correlation_id)}</h3>
+        ${d.delegation ? `<div class="kpi-sub">Delegação: <b>${esc(d.delegation.status)}</b> · ${esc(d.delegation.requester)} → ${esc(d.delegation.assignee)} · profundidade ${d.delegation.depth}
+          ${['CANCELLED', 'COMPLETED', 'FAILED', 'EXPIRED', 'REJECTED'].includes(d.delegation.status) ? '' : `<button type="button" class="btn btn-danger btn-sm" id="btn-hub-cancel">Cancelar tarefa</button>`}</div>` : ''}
+        <div class="table-wrap"><table><thead><tr><th>Dir.</th><th>De → Para</th><th>Operação</th><th>Estado de entrega</th><th>Quando</th></tr></thead>
+        <tbody>${d.messages.map(m => `<tr><td>${esc(m.direction)}</td><td>${esc(m.sender)} → ${esc(m.recipient)}</td><td>${esc(m.operation)}</td>
+          <td><span class="badge ${m.delivery_state === 'QUARANTINED' ? 'badge-bad' : 'badge-warn'}">${esc(m.delivery_state)}</span></td><td>${esc(fmtDate(m.created_at))}</td></tr>`).join('')}</tbody></table></div>`;
+      const cb = document.getElementById('btn-hub-cancel');
+      if (cb) cb.addEventListener('click', async () => {
+        try { await api('/api/hub/cancel', { method: 'POST', body: JSON.stringify({ correlation_id: d.correlation_id }) }); flash('Tarefa cancelada.'); loadArea('hub'); }
+        catch (err) { flash(err.message, 'err'); }
+      });
+    });
+  });
+}
+
+async function renderAgentHubLegacy(v) {
   const st = await api('/api/agent-hub/status');
   v.innerHTML = `
     <div class="panel">

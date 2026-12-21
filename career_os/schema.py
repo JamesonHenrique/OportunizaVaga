@@ -524,4 +524,53 @@ CREATE INDEX IF NOT EXISTS idx_contacts_org ON contacts(organisation_id, opt_out
 CREATE INDEX IF NOT EXISTS idx_hrun_agent_time ON handoff_runs(agent, received_at);
 """,
     ),
+    (
+        3,
+        "phase6_agent_hub_client_mailbox",
+        """
+CREATE TABLE IF NOT EXISTS hub_messages (
+    event_id TEXT PRIMARY KEY,
+    direction TEXT NOT NULL CHECK (direction IN ('OUT','IN')),
+    correlation_id TEXT NOT NULL,
+    causation_id TEXT,
+    sender TEXT NOT NULL,
+    recipient TEXT NOT NULL,
+    operation TEXT NOT NULL,
+    payload_schema TEXT NOT NULL,
+    priority TEXT NOT NULL DEFAULT 'P2',
+    subject TEXT,
+    body_json TEXT NOT NULL DEFAULT '{}',
+    hop_count INTEGER NOT NULL DEFAULT 0,
+    idempotency_key TEXT NOT NULL UNIQUE,
+    delivery_state TEXT NOT NULL,
+    transport TEXT,
+    spool_path TEXT,
+    risk_flags_json TEXT NOT NULL DEFAULT '[]',
+    expires_at TEXT,
+    hub_receipt_status TEXT,
+    hub_receipt_checked_at TEXT,
+    acked_at TEXT,
+    created_at TEXT NOT NULL,
+    recorded_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_hubmsg_corr ON hub_messages(correlation_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_hubmsg_state ON hub_messages(direction, delivery_state);
+
+CREATE TABLE IF NOT EXISTS hub_delegations (
+    delegation_id TEXT PRIMARY KEY,
+    correlation_id TEXT NOT NULL UNIQUE,
+    requester TEXT NOT NULL,
+    assignee TEXT NOT NULL,
+    title TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('CREATED','QUEUED','DELIVERED','ACCEPTED','RUNNING','COMPLETED','REJECTED','FAILED','EXPIRED','CANCELLED','BLOCKED')),
+    depth INTEGER NOT NULL DEFAULT 0,
+    parent_delegation_id TEXT,
+    deadline_at TEXT,
+    result_json TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_hubdel_status ON hub_delegations(status, assignee);
+""",
+    ),
 ]
