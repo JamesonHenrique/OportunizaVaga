@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
+from . import hub_client
 from .agent_hub_bridge import get_agent_hub_status, pull_oportunizavaga_events
 
 from .cli import _export_digest
@@ -264,6 +265,12 @@ def create_server(
                         return self._send_json(200, telegram_status())
                     if p.path == "/api/agent-hub/status":
                         return self._send_json(200, get_agent_hub_status())
+                    if p.path == "/api/hub/status":
+                        return self._send_json(200, hub_client.hub_client_status(db))
+                    if p.path == "/api/hub/conversations":
+                        return self._send_json(200, {"items": hub_client.list_conversations(db)})
+                    if p.path == "/api/hub/conversation":
+                        return self._send_json(200, hub_client.get_conversation(db, (qs.get("id") or [""])[0]))
                     if p.path == "/api/handoff/schema":
                         from .handoff import DEFAULT_SCHEMA_PATH
                         return self._send_bytes(200, DEFAULT_SCHEMA_PATH.read_bytes(), "application/json; charset=utf-8")
@@ -499,6 +506,24 @@ def create_server(
                     if p.path == "/api/notify/test":
                         res = send_notification(db, str(body.get("message") or "Teste operacional Career OS."), category="TEST", urgency="INFO", dedup_key=body.get("dedup_key"))
                         return self._send_json(200, res)
+                    if p.path == "/api/hub/send":
+                        return self._send_json(200, hub_client.send_message(
+                            db, recipient=str(body["recipient"]), subject=str(body.get("subject") or ""),
+                            text=str(body["text"]), sender="HUMAN", correlation_id=body.get("correlation_id"),
+                            priority=str(body.get("priority") or "P2")))
+                    if p.path == "/api/hub/delegate":
+                        return self._send_json(200, hub_client.delegate_task(
+                            db, assignee=str(body["assignee"]), title=str(body["title"]),
+                            instructions=str(body["instructions"]), sender="HUMAN",
+                            parent_correlation_id=body.get("parent_correlation_id"),
+                            priority=str(body.get("priority") or "P2"), deadline_at=body.get("deadline_at")))
+                    if p.path == "/api/hub/cancel":
+                        return self._send_json(200, hub_client.cancel_delegation(db, str(body["correlation_id"]), actor="private_ui"))
+                    if p.path == "/api/hub/pull":
+                        relay = hub_client.relay_local_outbox_to_hub(db)
+                        inbound = hub_client.pull_inbound(db)
+                        receipts = hub_client.refresh_hub_receipts(db)
+                        return self._send_json(200, {"relay": relay, "inbound": inbound, "receipts": receipts})
                     if p.path == "/api/agent-hub/sync":
                         return self._send_json(200, pull_oportunizavaga_events(db, dry_run=bool(body.get("dry_run"))))
                 return self._send_json(404, {"error": "Rota não encontrada"})
