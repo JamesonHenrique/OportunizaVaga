@@ -1,0 +1,91 @@
+{
+  "schema": "CAREER_OS_CONFIG_EXAMPLE_v1",
+  "note": "Exemplo sanitizado — nunca inserir PII, credenciais, tokens ou CV real no repositório OSS.",
+  "operation_mode": "shadow",
+  "global_pause": false,
+  "gupy_new_applications": false,
+  "cost_target_brl": 0.0,
+  "heavy_job_limit": 1,
+  "timezone_storage": "UTC",
+  "timezone_ui": "America/Fortaleza",
+  "db_path_example": "~/.local/share/oportunizavaga/career_os.sqlite3",
+  "score_weights": {
+    "tecnica": 25,
+    "senioridade": 20,
+    "localizacao": 20,
+    "recencia": 15,
+    "horarios": 10,
+    "remuneracao": 5,
+    "evidencia": 5
+  },
+  "priority_thresholds": {
+    "P0": 85,
+    "P1": 75,
+    "P2": 60
+  },
+  "recency_days": {
+    "P0": 3,
+    "P1": 7,
+    "RELEVANTE": 14
+  },
+  "preferences": {
+    "primary_cities": ["Natal", "Parnamirim", "RN"],
+    "location_conflict_note": "Mandato 21/12/2026 prioriza Natal, Parnamirim e região viável + remoto BR; bloqueios legados de 04/11/2026 em aplicadas.json restringiam Parnamirim — confirmar antes de aplicar em produção.",
+    "remote_br": true,
+    "target_seniorities": ["estagio", "trainee", "junior", "pleno"],
+    "blocked_seniorities": ["senior", "especialista", "staff", "diretor"],
+    "target_tracks": ["desenvolvimento", "suporte", "qa", "cloud", "devops", "dados", "seguranca", "automacao", "requisitos", "implantacao"],
+    "preferred_stack": ["java", "spring", "angular", "typescript", "react", "aws", "docker", "python", "sql"],
+    "exclude_unknown_salary": false
+  },
+  "async_transport": {
+    "namespace": "oportunizavaga",
+    "shared_with_nexum": "transport_only_no_db_or_data_sharing",
+    "evaluated_channels": ["manual_handoff_file", "google_drive_free", "gmail_readonly"],
+    "fallback": "manual_handoff_file",
+    "public_db_exposure": false,
+    "incremental_cost_brl": 0
+  },
+  "agent_maturity_stages": [
+    "configurado",
+    "agendamento_confirmado",
+    "primeira_execucao",
+    "integracao_validada",
+    "operacao_recorrente"
+  ],
+  "agents": {
+    "MUSE": {
+      "role": "Descoberta de vagas e acompanhamento de processos",
+      "execution_env": "cloud_chat_manual_handoff",
+      "schedules_fortaleza": ["09:11", "22:40"],
+      "maturity_stage": "primeira_execucao",
+      "maturity_note": "Agendamentos reportados ativos; handoff de teste JSON produzido; sem integração automática comprovada.",
+      "transport": "nivel_0_handoff_v1"
+    },
+    "GEMINI_03": {
+      "role": "Inteligência de empregadores e mercado",
+      "execution_env": "cloud_chat_manual_handoff",
+      "schedules_fortaleza": ["~07:15", "17:30"],
+      "maturity_stage": "primeira_execucao",
+      "maturity_note": "Agendamentos reportados ativos; pesquisa inicial de empregadores de Natal realizada; sem integração automática comprovada.",
+      "transport": "nivel_0_handoff_v1"
+    },
+    "BRIAN": {
+      "role": "Coordenação de carreira, briefing e revisão semanal",
+      "execution_env": "cloud_chat_manual_handoff",
+      "schedules_fortaleza": ["12:45", "dom 19:00"],
+      "maturity_stage": "configurado",
+      "maturity_note": "Ativação aceita pelo usuário; confirmar efetivamente os agendamentos antes de promover estágio.",
+      "transport": "nivel_0_handoff_v1"
+    },
+    "DEXTER": {
+      "role": "Engenharia, integração, manutenção e artefatos profissionais",
+      "execution_env": "t3_code_on_demand",
+      "schedules_fortaleza": [],
+      "maturity_stage": "operacao_recorrente",
+      "maturity_note": "Atua sob demanda no T3 Code; sem loop contínuo residente.",
+      "transport": "local_git_and_cli"
+    }
+  },
+  "denylist_new_applications": ["gupy.io", "gupy.com.br", "gupy.ai"]
+}

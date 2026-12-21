@@ -1,0 +1,366 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "OPORTUNIZAVAGA_HANDOFF_v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "fixture",
+    "agent",
+    "run_id",
+    "observed_at",
+    "status",
+    "records"
+  ],
+  "properties": {
+    "schema": {
+      "const": "OPORTUNIZAVAGA_HANDOFF_v1"
+    },
+    "fixture": {
+      "type": "boolean"
+    },
+    "agent": {
+      "enum": [
+        "MUSE",
+        "BRIAN",
+        "GEMINI_03",
+        "MX_1"
+      ]
+    },
+    "run_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 150,
+      "pattern": "^[a-zA-Z0-9_.:-]+$"
+    },
+    "observed_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "status": {
+      "enum": [
+        "OK",
+        "PARCIAL",
+        "BLOQUEADO",
+        "SEM_NOVIDADE"
+      ]
+    },
+    "coverage_notes": {
+      "type": "string",
+      "maxLength": 2000
+    },
+    "records": {
+      "type": "array",
+      "maxItems": 300,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "type",
+          "key",
+          "title",
+          "source_url",
+          "published_at",
+          "observed_at",
+          "verified_at",
+          "verification",
+          "evidence",
+          "channels",
+          "priority",
+          "next_action"
+        ],
+        "properties": {
+          "type": {
+            "enum": [
+              "OPORTUNIDADE",
+              "EMPRESA",
+              "EVENTO_PROCESSO",
+              "ACAO_CARREIRA"
+            ]
+          },
+          "key": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 250
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 250
+          },
+          "company": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 250
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "location": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 250
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "work_mode": {
+            "enum": [
+              "REMOTO",
+              "HIBRIDO",
+              "PRESENCIAL",
+              "DESCONHECIDO",
+              null
+            ]
+          },
+          "seniority": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source_url": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uri",
+                "maxLength": 2048,
+                "pattern": "^https?://"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "published_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "observed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "verified_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "deadline_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "verification": {
+            "enum": [
+              "CONFIRMADA_RECENTE",
+              "CONFIRMADA_SEM_DATA",
+              "LEAD",
+              "ENCERRADA",
+              "SEM_ACESSO",
+              "NAO_APLICAVEL"
+            ]
+          },
+          "evidence": {
+            "type": "string",
+            "maxLength": 1500,
+            "minLength": 1
+          },
+          "channels": {
+            "type": "array",
+            "maxItems": 15,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "name",
+                "url",
+                "verification"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "maxLength": 100
+                },
+                "url": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "uri",
+                      "maxLength": 2048,
+                      "pattern": "^https?://"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "verification": {
+                  "enum": [
+                    "CONFIRMADO",
+                    "NAO_CONFIRMADO",
+                    "BLOQUEADO"
+                  ]
+                },
+                "evidence": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "maxLength": 400
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "priority": {
+            "enum": [
+              "P0",
+              "P1",
+              "P2",
+              "P3",
+              null
+            ]
+          },
+          "next_action": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "related_keys": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "type": "string",
+              "maxLength": 250
+            }
+          },
+          "process_status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 150
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "salary_text": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 250
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "requirements": {
+            "type": "array",
+            "maxItems": 30,
+            "items": {
+              "type": "string",
+              "maxLength": 250
+            }
+          },
+          "unknowns": {
+            "type": "array",
+            "maxItems": 25,
+            "items": {
+              "type": "string",
+              "maxLength": 250
+            }
+          }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "verification": {
+                  "const": "CONFIRMADA_RECENTE"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "source_url": {
+                  "type": "string",
+                  "format": "uri",
+                  "maxLength": 2048,
+                  "pattern": "^https?://"
+                },
+                "published_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "verified_at": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "verification": {
+                  "const": "CONFIRMADA_SEM_DATA"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "source_url": {
+                  "type": "string",
+                  "format": "uri",
+                  "maxLength": 2048,
+                  "pattern": "^https?://"
+                },
+                "published_at": {
+                  "type": "null"
+                },
+                "verified_at": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              }
+            }
+          }
+        ]
+      }
+    }
+  }
+}

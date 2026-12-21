@@ -1,9 +1,9 @@
 'use client';
 
-import { House, Send, ShieldAlert, Bot, Users, MessageCircle } from 'lucide-react';
+import { House, Send, ShieldAlert, Bot, Users, MessageCircle, Compass } from 'lucide-react';
 import { Mark, Wordmark } from '@/components/brand/Brand';
 
-const ICONE = { inicio: House, candidaturas: Send, bloqueios: ShieldAlert, robo: Bot, linkedin: Users, telegram: MessageCircle };
+const ICONE = { inicio: House, candidaturas: Send, bloqueios: ShieldAlert, robo: Bot, 'career-os': Compass, linkedin: Users, telegram: MessageCircle };
 
 // One navigation for every width (CSS only switches the layout):
 // ≥1200px vertical rail with labels · 1024–1199px icon rail · <1024px fixed bottom tab bar

@@ -1,0 +1,34 @@
+{
+  "schema": "OPORTUNIZAVAGA_HANDOFF_v1",
+  "fixture": true,
+  "agent": "MUSE",
+  "run_id": "fixture-001",
+  "observed_at": "2026-12-21T09:30:00-03:00",
+  "status": "PARCIAL",
+  "coverage_notes": "Dado sintético para testes, não oportunidade real.",
+  "records": [
+    {
+      "type": "OPORTUNIDADE",
+      "key": "fixture-empresa-estagio",
+      "title": "Estágio fictício de desenvolvimento",
+      "company": "Empresa fictícia",
+      "location": "Natal/RN",
+      "work_mode": "DESCONHECIDO",
+      "seniority": "Estágio",
+      "source_url": "https://example.invalid/vaga",
+      "published_at": null,
+      "observed_at": "2026-12-21T09:30:00-03:00",
+      "verified_at": null,
+      "verification": "LEAD",
+      "evidence": "FIXTURE SINTÉTICA — não é anúncio real.",
+      "channels": [],
+      "priority": "P2",
+      "next_action": "Testar importação exclusivamente em ambiente de teste.",
+      "unknowns": [
+        "data",
+        "canal",
+        "abertura"
+      ]
+    }
+  ]
+}
