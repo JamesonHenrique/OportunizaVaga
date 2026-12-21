@@ -16,6 +16,8 @@ from .departments import (
     add_cv_fact,
     approve_action,
     build_interview_kit,
+    career_intelligence_ranking,
+    companies_radar,
     compute_analytics_detailed,
     diff_cv_versions,
     executive_report,
@@ -28,8 +30,10 @@ from .departments import (
     score_opportunity,
     search_opportunities,
     set_contact_opt_out,
+    today_briefing,
     upsert_company,
 )
+from .notifier import send_notification, telegram_status
 from .handoff import export_agent_feedback, import_handoff, list_handoff_history, preview_handoff, reprocess_handoff_record
 from .importer import import_legacy_state, reconcile
 from .inbox import process_inbox
@@ -231,10 +235,26 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub.add_parser("watchdog", help="Detecta anomalias reais além de heartbeat")
 
+    p_nt = sub.add_parser("notify", help="Notificador Telegram isolado do Career OS")
+    nt_sub = p_nt.add_subparsers(dest="nt_cmd", required=True)
+    nt_sub.add_parser("status", help="Status da configuração Telegram (sem exibir segredos)")
+    p_nts = nt_sub.add_parser("send", help="Envia alerta operacional redigido com dedup/rate-limit")
+    p_nts.add_argument("--message", required=True)
+    p_nts.add_argument("--category", default="OPERATIONS")
+    p_nts.add_argument("--urgency", default="INFO", choices=("INFO", "WARN", "CRITICAL"))
+    p_nts.add_argument("--dry-run", action="store_true")
+
+    p_int = sub.add_parser("intelligence", help="Career Intelligence Engine")
+    int_sub = p_int.add_subparsers(dest="int_cmd", required=True)
+    p_ir = int_sub.add_parser("rank", help="Ranking explicado de oportunidades elegíveis")
+    p_ir.add_argument("--natal", action="store_true")
+    p_ir.add_argument("--limit", type=int, default=20)
+
     p_comp = sub.add_parser("companies", help="Banco de empresas")
     comp_sub = p_comp.add_subparsers(dest="comp_cmd", required=True)
     p_cl = comp_sub.add_parser("list", help="Lista empresas")
     p_cl.add_argument("--local", action="store_true")
+    comp_sub.add_parser("radar", help="Radar de empresas separado por localização comprovada")
     p_cu = comp_sub.add_parser("add", help="Cadastra/atualiza empresa")
     p_cu.add_argument("--name", required=True)
     p_cu.add_argument("--city", default=None)
@@ -394,9 +414,22 @@ def main(argv: list[str] | None = None) -> int:
             if args.comp_cmd == "list":
                 _out({"items": list_companies(db, only_local_rn=args.local)}, args.json)
                 return 0
+            if args.comp_cmd == "radar":
+                _out(companies_radar(db), args.json)
+                return 0
             if args.comp_cmd == "add":
                 _out(upsert_company(db, args.name, city=args.city, sector=args.sector, careers_url=args.careers_url, is_local_rn=args.local), args.json)
                 return 0
+        if args.cmd == "notify":
+            if args.nt_cmd == "status":
+                _out(telegram_status(), args.json)
+                return 0
+            if args.nt_cmd == "send":
+                _out(send_notification(db, args.message, category=args.category, urgency=args.urgency, dry_run=args.dry_run), args.json)
+                return 0
+        if args.cmd == "intelligence" and args.int_cmd == "rank":
+            _out(career_intelligence_ranking(db, limit=args.limit, only_natal=args.natal), args.json)
+            return 0
         if args.cmd == "serve":
             from .server import create_server
             origins = [o.strip() for o in (args.allowed_origins or os.environ.get("CAREER_OS_ALLOWED_ORIGINS", "")).split(",") if o.strip()]

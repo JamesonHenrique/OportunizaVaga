@@ -173,28 +173,38 @@ async function loadArea(area){
   }
 }
 async function renderHoje(v, doc){
-  const [dig, obs] = await Promise.all([api('/api/digest'), api('/api/observability')]);
-  const opp = dig.analytics?.opportunities || {};
-  const app = dig.analytics?.applications || {};
-  const decs = dig.top_decisions_wait_approval || [];
-  const tasks = dig.top_open_tasks || [];
+  const [tb, obs, nst] = await Promise.all([api('/api/today'), api('/api/observability'), api('/api/notify/status')]);
+  const app = tb.applications_summary || {};
+  const decs = tb.what_to_do_today || [];
+  const prio = tb.priority_opportunities || [];
+  const natal = tb.natal_priority_opportunities || [];
+  const ags = tb.agents || [];
   v.innerHTML = `
-    <div class="tiles">
-      <div class="tile"><small>Decisões pendentes</small><b>${decs.length}</b><small>WAIT_APPROVAL</small></div>
-      <div class="tile"><small>Aplicadas</small><b>${app.total ?? 0}</b><small>Gupy read-only: ${app.gupy_historical_readonly ?? 0}</small></div>
-      <div class="tile"><small>Oportunidades</small><b>${opp.total ?? 0}</b><small>Recentes verificadas: ${opp.recent_verified ?? 0}</small></div>
-      <div class="tile"><small>DLQ aberta / Circuitos</small><b>${obs.dlq_open} / ${(obs.open_circuits||[]).length}</b><small>Jobs pesados: ${obs.queue?.active_heavy ?? 0}/${obs.queue?.heavy_limit ?? 1}</small></div>
+    <div class="panel" style="border-left:4px solid var(--brand-cobalt)">
+      <h2>Próxima ação recomendada</h2>
+      <p style="margin:0;font-weight:700">${esc(tb.next_action)}</p>
+      <small style="color:var(--tx2)">Watchdog: ${tb.health?.ok?'OK':'ATENÇÃO'} (${tb.health?.anomaly_count ?? 0} anomalia(s)) · Telegram isolado: ${nst.enabled?'ATIVO':'DESATIVADO/SEM CRED'}</small>
     </div>
-    <div class="panel"><h2>Até 5 decisões prioritárias (aprovação manual)</h2>
+    <div class="tiles">
+      <div class="tile"><small>Decisões hoje</small><b>${decs.length}</b><small>WAIT_APPROVAL</small></div>
+      <div class="tile"><small>Vagas novas verificadas</small><b>${tb.new_verified_opportunities ?? 0}</b><small>published_at comprovada</small></div>
+      <div class="tile"><small>Processos ativos</small><b>${tb.active_processes_count ?? 0}</b><small>Total: ${app.total ?? 0} · Gupy RO: ${app.gupy_historical_readonly ?? 0}</small></div>
+      <div class="tile"><small>Entrevistas / Prazos</small><b>${(tb.upcoming_interviews||[]).length} / ${(tb.open_deadlines||[]).length}</b><small>DLQ: ${obs.dlq_open} · Circuitos: ${(obs.open_circuits||[]).length}</small></div>
+    </div>
+    <div class="panel"><h2>Top oportunidades elegíveis (Natal: ${natal.length} · Geral: ${prio.length})</h2>
+      ${prio.length ? `<table><tr><th>Score</th><th>Título</th><th>Empresa</th><th>Local</th><th>Confiança</th></tr>
+      ${prio.map(o => `<tr><td><b>${esc(o.score)}</b> <span class="badge">${esc(o.priority)}</span></td><td>${esc(o.title)}</td><td>${esc(o.company_name||'—')}</td><td>${esc(o.location||'—')}</td><td>${esc(o.confidence_label)}</td></tr>`).join('')}</table>`
+      : '<div class="empty">Nenhuma oportunidade elegível com score calculado nesta janela.</div>'}
+    </div>
+    <div class="panel"><h2>Entregas dos agentes</h2>
+      <table><tr><th>Agente</th><th>Status real</th><th>Última entrega</th></tr>
+      ${ags.map(a => `<tr><td><b>${esc(a.agent_id)}</b></td><td><span class="badge">${esc(a.status)}</span></td><td>${esc(a.last_delivery_at||'—')}</td></tr>`).join('')}</table>
+    </div>
+    <div class="panel"><h2>Decisões pendentes (aprovação manual)</h2>
       ${decs.length ? `<table><tr><th>ID</th><th>Ação</th><th>Oportunidade</th><th>Hash</th><th>Ações</th></tr>
       ${decs.map(d => `<tr><td><code>${esc(d.id)}</code></td><td>${esc(d.action_type)}</td><td>${esc(d.opportunity_id||'—')}</td><td><code>${esc((d.payload_hash||'').slice(0,12))}</code></td>
       <td><button class="btn" data-approve="${esc(d.id)}" data-hash="${esc(d.payload_hash)}">Aprovar</button></td></tr>`).join('')}</table>`
-      : '<div class="empty">Nenhuma aprovação pendente. Modo shadow/prepare não executa envios automáticos.</div>'}
-    </div>
-    <div class="panel"><h2>Próximas tarefas abertas</h2>
-      ${tasks.length ? `<table><tr><th>Prioridade</th><th>Tipo</th><th>Título</th><th>Status</th></tr>
-      ${tasks.map(t => `<tr><td><span class="badge">${esc(t.priority)}</span></td><td>${esc(t.kind)}</td><td>${esc(t.title)}</td><td>${esc(t.status)}</td></tr>`).join('')}</table>`
-      : '<div class="empty">Nenhuma tarefa aberta no momento.</div>'}
+      : '<div class="empty">Nenhuma aprovação pendente. Modo shadow/prepare não envia candidaturas automaticamente.</div>'}
     </div>`;
   v.querySelectorAll('[data-approve]').forEach(b => b.onclick = async () => {
     try { await api('/api/approvals/approve', {method:'POST', body: JSON.stringify({id:b.dataset.approve, hash:b.dataset.hash})}); flash('Aprovação registrada com hash verificado.'); loadArea('hoje'); }
@@ -305,8 +315,29 @@ async function renderEntrevistas(v){
   };
 }
 async function renderAgentes(v, doc){
-  const hist = await api('/api/handoff/history');
-  v.innerHTML = `<div class="panel"><h2>Agents HQ</h2>
+  const [hist, center] = await Promise.all([api('/api/handoff/history'), api('/api/agents/center')]);
+  const cards = center.agents || [];
+  window.__agentPrompts = {};
+  cards.forEach(c => { window.__agentPrompts[c.agent_id] = c.prompt_markdown || ''; });
+  v.innerHTML = `<div class="panel"><h2>Agent Activation Center (${esc(center.schema_name)})</h2>
+    <div class="kanban">
+      ${cards.map(c => `<div class="kcol">
+        <h3><span>${esc(c.agent_id)}</span><span class="badge">${esc(c.status)}</span></h3>
+        <div style="font-size:12px;color:var(--tx2);margin-bottom:6px">${esc(c.role)}</div>
+        <div style="font-size:12px"><b>Agenda:</b> ${esc(c.expected_schedule)}</div>
+        <div style="font-size:12px"><b>Última entrega:</b> ${esc(c.last_delivery_at||'nenhuma comprovada')}</div>
+        <div style="font-size:12px;margin-bottom:8px"><b>Transporte:</b> ${esc(c.transport)}</div>
+        <div class="row" style="margin-bottom:6px">
+          <button type="button" class="btn" data-copy="${esc(c.agent_id)}" ${c.prompt_available?'':'disabled'}>Copiar prompt</button>
+          <button type="button" class="btn btn-sec" data-fb="${esc(c.agent_id)}">Feedback</button>
+        </div>
+        <ol style="font-size:11px;color:var(--tx2);padding-left:18px;margin:6px 0 0">
+          ${(c.activation_steps||[]).map(s => `<li>${esc(s)}</li>`).join('')}
+        </ol>
+      </div>`).join('')}
+    </div>
+    <div id="ag-fb-out" style="margin-top:10px"></div></div>
+    <div class="panel"><h2>Status consolidado (incl. MX-1 e Dexter)</h2>
     <table><tr><th>Agente</th><th>Status comprovado</th><th>Última entrega</th><th>Erro</th></tr>
     ${(doc.agents||[]).map(a => `<tr><td><b>${esc(a.agent_id)}</b></td><td><span class="badge">${esc(a.status)}</span></td><td>${esc(a.last_delivery_at||'—')}</td><td>${esc(a.last_error||'—')}</td></tr>`).join('')}</table></div>
     <div class="panel"><h2>Agent Gateway — Importar handoff v1 (JSON / CSV / Markdown)</h2>
@@ -321,6 +352,15 @@ async function renderAgentes(v, doc){
       ${hist.items.length ? `<table><tr><th>Agente</th><th>Run ID</th><th>ACK</th><th>Acc/Dup/Quar/Rej</th><th>Recebido</th></tr>
       ${hist.items.map(h => `<tr><td>${esc(h.agent)}</td><td><code>${esc(h.run_id)}</code></td><td>${esc(h.ack_status)}</td><td>${h.accepted_count}/${h.duplicate_count}/${h.quarantined_count}/${h.rejected_count}</td><td>${esc(h.received_at)}</td></tr>`).join('')}</table>`
       : '<div class="empty">Nenhum handoff real importado ainda.</div>'}</div>`;
+  v.querySelectorAll('[data-copy]').forEach(b => b.onclick = async () => {
+    const txt = window.__agentPrompts[b.dataset.copy] || '';
+    try { await navigator.clipboard.writeText(txt); flash('Prompt de '+b.dataset.copy+' copiado.'); }
+    catch { document.getElementById('ag-fb-out').innerHTML = `<pre>${esc(txt)}</pre>`; flash('Clipboard bloqueado; prompt exibido abaixo para cópia manual.'); }
+  });
+  v.querySelectorAll('[data-fb]').forEach(b => b.onclick = async () => {
+    try { const r = await api('/api/handoff/feedback/'+encodeURIComponent(b.dataset.fb)); document.getElementById('ag-fb-out').innerHTML = `<pre>${esc(JSON.stringify(r.feedback,null,2))}</pre>`; }
+    catch(e){ flash(e.message,'err'); }
+  });
   document.getElementById('hf-prev').onclick = async () => {
     try { const r = await api('/api/handoff/preview', {method:'POST', body:JSON.stringify({raw:document.getElementById('hf-raw').value})}); document.getElementById('hf-out').innerHTML = `<pre>${esc(JSON.stringify(r,null,2))}</pre>`; }
     catch(e){ flash(e.message,'err'); }
