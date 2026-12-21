@@ -207,7 +207,10 @@ class CareerOSPhase6Tests(unittest.TestCase):
             self.assertEqual(record_event(store, msg)["ack_status"], "DUPLICATE")
             brian = hc.build_envelope(sender="HUMAN", recipient="BRIAN", operation="TASK_CREATED", payload_schema="TASK_v1",
                                       payload={"kind": "DELEGATION"}, correlation_id="task_real_2")
-            self.assertTrue(any("INACTIVE" in e for e in validate_event(brian)))
+            # Fase VIII: BRIAN foi reintegrado como obrigatório; GEMINI_01 segue INACTIVE.
+            self.assertEqual(validate_event(brian), [])
+            g1 = {**brian, "event_id": "ov_test_g1_inactive", "recipient": "GEMINI_01", "idempotency_key": "ov:g1:inactive:001"}
+            self.assertTrue(any("INACTIVE" in e for e in validate_event(g1)))
         finally:
             store.close()
 
