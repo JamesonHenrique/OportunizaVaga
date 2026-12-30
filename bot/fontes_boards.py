@@ -352,7 +352,33 @@ def fetch_trabalhabrasil(termo, get):
     return out
 
 
+# ---------------------------------------------------------------- Himalayas
+
+def parse_himalayas(text):
+    """Public JSON search API; remote-only board, so local is always "remoto"."""
+    out = []
+    for j in json.loads(text).get("jobs") or []:
+        url = j.get("guid") or j.get("applicationLink") or ""
+        places = j.get("locationRestrictions") or []
+        if "himalayas.app/companies/" not in url or (places and "Brazil" not in places):
+            continue
+        day = None
+        if j.get("pubDate"):
+            day = datetime.fromtimestamp(int(j["pubDate"]), tz=timezone.utc).date().isoformat()
+        level = ", ".join(j.get("seniority") or [])
+        out.append(_item("himalayas", url.split("/companies/", 1)[1], url, j.get("title") or "",
+                         j.get("companyName"), "remoto", day, f"nivel: {level}; {_text(j.get('description'))}"))
+    return out
+
+
+def fetch_himalayas(termo, get):
+    """One page, newest first, restricted to jobs open to Brazil."""
+    q = urllib.parse.urlencode({"q": termo, "country": "BR", "sort": "recent", "page": 1})
+    return parse_himalayas(get("https://himalayas.app/jobs/api/search?" + q))
+
+
 BOARDS = {
+    "himalayas": fetch_himalayas,
     "eu.dev.br": fetch_eudev,
     "infojobs": fetch_infojobs,
     "geekhunter": fetch_geekhunter,
