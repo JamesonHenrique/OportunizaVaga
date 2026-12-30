@@ -427,7 +427,7 @@ def motivo_filtro(ctx, v, pular_empresas, hoje=None):
         return "modelo"
     # A place without a remote word is a hybrid/on-site listing: drop it on a remote-only profile, or outside
     # the profile cities. 09/10: these two used to check modelos == ["remoto"] and switched off with "hibrido".
-    so_remoto_ali = "presencial" not in modelos and (modelos == ["remoto"] or fora_da_cidade)
+    so_remoto_ali = modelos == ["remoto"] or fora_da_cidade   # on-site is accepted only inside "cidades"
     # 01/10 measured on the queue history: LinkedIn cards located in a city -> 70 jobs, 0 sends, 29 blocked as
     # hybrid/on-site by the model; located in the country ("Brasil") -> 16 jobs, 3 sends, 0 hybrid.
     if ctx.cfg["linkedin_cidade_fora"] and so_remoto_ali and v.get("fonte") == "linkedin" \
