@@ -1060,7 +1060,9 @@ def triar(ctx, n=8):
             break
         # 05/10 measured: Telegram posts whose link is a recruiter PROFILE, and jobs the model already
         # registered, stayed "nova" and were offered again and again. Both are free to catch here.
-        if NAO_E_VAGA.search(v.get("url") or ""):
+        # Feed posts handed over by the agent ARE the posting (they ask for a CV by e-mail).
+        post_do_agente = v.get("fonte") == "agente" and "/posts/" in (v.get("url") or "")
+        if not post_do_agente and NAO_E_VAGA.search(v.get("url") or ""):
             v.update(status="filtrada", motivo="url nao e vaga (triagem)", visto_em=_stamp())
             cortados += 1
             continue
@@ -1068,7 +1070,8 @@ def triar(ctx, n=8):
             v.update(status="processada", motivo="ja registrada (triagem)", visto_em=_stamp())
             cortados += 1
             continue
-        if v.get("desc_checada") or v.get("triagem_falhou"):
+        # A post page also carries comments and other posts: no description triage, the round reads it.
+        if post_do_agente or v.get("desc_checada") or v.get("triagem_falhou"):
             continue
         vistos += 1
         try:

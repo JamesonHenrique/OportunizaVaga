@@ -21,14 +21,14 @@ class Backoff(unittest.TestCase):
 
 
 class Triage(unittest.TestCase):
-    def run_triage(self, reader):
+    def run_triage(self, reader, **job_fields):
         with tempfile.TemporaryDirectory() as folder:
             ctx = types.SimpleNamespace(fila_path=os.path.join(folder, "vagas_fila.json"),
                                         paths={"aplicadas": os.path.join(folder, "aplicadas.json")},
                                         cfg={"embargo_dias": {}}, vaga_conf=None)
             descobrir.vf.save_json(ctx.fila_path, {"vagas": {"a": {
                 "id": "a", "status": "nova", "fonte": "solides", "titulo": "Desenvolvedor Junior",
-                "url": "https://example.com/vaga/1", "empresa": "ACME", "local": "remoto"}}})
+                "url": "https://example.com/vaga/1", "empresa": "ACME", "local": "remoto", **job_fields}}})
             saved = descobrir.texto_generico, descobrir.vaga_check.avaliar, descobrir.time.sleep
             descobrir.texto_generico = reader
             descobrir.vaga_check.avaliar = lambda *a, **k: (True, "")
@@ -60,6 +60,15 @@ class Triage(unittest.TestCase):
         job, text = self.run_triage(lambda url: ("Vaga junior   com Java. " * 20, False))
         self.assertEqual(job["status"], "nova")
         self.assertIn("Vaga junior com Java.", text)
+
+    def test_agent_feed_post_is_left_for_the_model(self):
+        def never(url):
+            raise AssertionError("a post page must not be fetched by the triage")
+        url = "https://www.linkedin.com/posts/someone_vaga-activity-1"
+        job, _ = self.run_triage(never, fonte="agente", url=url)
+        self.assertEqual(job["status"], "nova")
+        job, _ = self.run_triage(never, fonte="telegram", url=url)
+        self.assertEqual((job["status"], job["motivo"]), ("filtrada", "url nao e vaga (triagem)"))
 
 
 if __name__ == "__main__":
