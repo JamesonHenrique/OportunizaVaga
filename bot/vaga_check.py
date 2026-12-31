@@ -90,7 +90,10 @@ _MODO_LOCAL_CLAUSE = re.compile(
 )
 _BR_UF = r"(?:AC|AL|AP|AM|BA|CE|DF|ES|GO|MA|MT|MS|MG|PA|PB|PR|PE|PI|RJ|RN|RS|RO|RR|SC|SP|SE|TO)"
 _UF_STANDALONE = re.compile(rf"(?<![A-Za-z]){_BR_UF}(?![A-Za-z])")
-_CITY_UF = re.compile(r"([A-Z][A-Za-z' -]{1,35}?)\s*(?:,|/|\s-\s)\s*([A-Z]{2})(?![A-Za-z])")
+_CITY_UF = re.compile(rf"([A-Z][A-Za-z' -]{{1,35}}?)\s*(?:,|/|\s-\s)\s*({_BR_UF})(?![A-Za-z])")
+# Words that may sit between "presencial em" and the place name ("em nossa sede em Recife").
+_ENCHIMENTO = re.compile(r"^(?:(?:a|o|as|os|nossa|nosso|cidade|regiao|escritorio|sede|unidade|matriz|filial|centro|bairro|"
+                         r"de|da|do|em|na|no)\b[\s,]*)+")
 _KNOWN_PLACES = re.compile(
     r"\b("
     r"sao paulo|rio de janeiro|belo horizonte|curitiba|porto alegre|recife|fortaleza|salvador|"
@@ -102,8 +105,8 @@ _KNOWN_PLACES = re.compile(
     r"sao jose do rio preto|piracicaba|bauru|jundiai|santos|sao vicente|praia grande|"
     r"ceara|pernambuco|paraiba|bahia|minas gerais|parana|santa catarina|rio grande do sul|"
     r"espirito santo|distrito federal|goias|amazonas|maranhao|piaui|alagoas|sergipe|"
-    r"mato grosso|mato grosso do sul|tocantins|rondonia|roraima|amapa|acre|para|"
-    r"austin|new york|san francisco|seattle|london|lisbon|lisboa|porto|berlin|dublin|toronto"
+    r"mato grosso|mato grosso do sul|tocantins|rondonia|roraima|amapa|acre|"
+    r"austin|new york|san francisco|seattle|london|lisbon|lisboa|berlin|dublin|toronto"
     r")\b"
 )
 
@@ -124,7 +127,7 @@ def _extrair_lugar(raw_fragment):
     if m_cu:
         return m_cu.group(0).strip()
     frag_low = _n(frag)
-    m_kp = _KNOWN_PLACES.search(frag_low)
+    m_kp = _KNOWN_PLACES.match(_ENCHIMENTO.sub("", frag_low))   # the place must follow the preposition
     if m_kp:
         return m_kp.group(0)
     # Match standalone uppercase state code (e.g. "SP", "RJ") only at the start of the fragment.

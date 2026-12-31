@@ -145,6 +145,20 @@ class WorkModelCityTests(unittest.TestCase):
                     os.environ["BOT_PERFIL"] = old_pf
             self.assertEqual(rc, 1)
 
+    def test_common_words_after_work_model_are_not_places(self):
+        c = _conf()
+        for text in (
+            "Trabalho presencial em nosso escritório para desenvolver sistemas. Somos de Natal.",
+            "Atuação presencial na sede para atender clientes.",
+            "Regime híbrido na empresa Santos Tecnologia.",
+            "Presencial em nosso time de Dados, BI e Suporte.",
+        ):
+            self.assertEqual(vc.avaliar(text, "Dev Junior", None, c), (True, ""), text)
+
+    def test_filler_words_before_the_place_are_skipped(self):
+        ok, motivo = vc.avaliar("Atuação presencial em nossa sede em Recife.", "Dev Junior", None, _conf())
+        self.assertFalse(ok, motivo)
+
 
 if __name__ == "__main__":
     unittest.main()
