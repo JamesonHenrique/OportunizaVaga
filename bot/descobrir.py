@@ -82,6 +82,8 @@ DEFAULTS = {
     "max_descricoes": 12,       # LinkedIn description fetches per collection (0 = description triage off; Gupy is free)
     "boards": [],               # job boards collected by script (names in fontes_boards.BOARDS); [] = off
     "board_termos": ["desenvolvedor junior"],  # one term per collection, rotated, for boards that support search
+    "inhire_tenants": [],        # companies on InHire (the subdomain of <name>.inhire.app); needs "inhire" in boards
+    "inhire_por_coleta": 8,      # tenants per collection, rotated
     "boards_intervalo_min": 180,  # boards are hit at most this often (politeness; they are small sites)
 }
 STOP_TERMO = {"desenvolvedor", "desenvolvedora", "analista", "vaga", "remoto", "remota", "pessoa", "home", "office"}
@@ -153,10 +155,10 @@ def contexto_tls(host):
     return ctx
 
 
-def get(url, timeout=20, tentativas=3):
+def get(url, timeout=20, tentativas=3, cabecalhos=None):
     """28/10 P2: um 5xx/timeout transitorio derrubava o termo inteiro (e a rodada). Agora 5xx/rede
     tentam 2s/4s; 4xx (inclusive 429) nunca tentam de novo — significam "pare"."""
-    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept-Language": "pt-BR,pt;q=0.9"})
+    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept-Language": "pt-BR,pt;q=0.9", **(cabecalhos or {})})
     contexto = contexto_tls(urllib.parse.urlsplit(url).hostname)
     for i in range(tentativas):
         try:
@@ -359,10 +361,61 @@ def get_robots(url, timeout=20):
     return get(url, timeout=timeout)
 
 
+INHIRE_API = "https://api.inhire.app/job-posts/public/pages"
+INHIRE_MODO = {"Remote": "remoto", "Hybrid": "híbrido", "On-site": "presencial"}
+
+
+def inhire_vaga(tenant, j):
+    """One entry of the tenant's public job page -> queue job. The listing carries no date."""
+    lugar = ", ".join(x for x in (j.get("locationCity"), j.get("locationState")) if x) or str(j.get("location") or "")
+    modo = INHIRE_MODO.get(j.get("workplaceType") or "", "")
+    local = "remoto" if modo == "remoto" else " - ".join(x for x in (modo, lugar) if x)
+    return {"id": f"inhire:{j['jobId']}", "fonte": "inhire", "url": f"https://{tenant}.inhire.app/vagas/{j['jobId']}",
+            "titulo": str(j.get("displayName") or "").strip(), "empresa": tenant, "local": local, "publicada": None}
+
+
+def inhire(ctx, agora_s=None, pausa=1.0):
+    """InHire has no global search: each company has its own page behind the X-Tenant header. A slice of the
+    configured tenants is read per collection (the slice moves with the boards interval, so no cursor is kept),
+    and the description is fetched only for titles that already pass the queue filter."""
+    tenants = list(ctx.cfg["inhire_tenants"])
+    if not tenants:
+        return []
+    n = max(1, int(ctx.cfg["inhire_por_coleta"]))
+    janela = int((agora_s if agora_s is not None else time.time()) // (max(1, int(ctx.cfg["boards_intervalo_min"])) * 60))
+    inicio = (janela * n) % len(tenants)
+    out, erros = [], []
+    for tenant in (tenants[(inicio + i) % len(tenants)] for i in range(min(n, len(tenants)))):
+        h = {"X-Tenant": tenant, "Accept": "application/json"}
+        try:
+            pagina = json.loads(get(INHIRE_API, cabecalhos=h))
+            vagas = [inhire_vaga(tenant, j) for j in pagina.get("jobsPage") or []
+                     if j.get("jobId") and j.get("status", "published") == "published"]
+            for v in [v for v in vagas if not motivo_filtro(ctx, v, [])][:5]:
+                time.sleep(pausa)
+                d = json.loads(get(f"{INHIRE_API}/{v['id'].split(':', 1)[1]}", cabecalhos=h))
+                v["empresa"] = str(d.get("tenantName") or tenant)
+                v["publicada"] = str(d.get("lastPublishedAt") or d.get("publishedAt") or "")[:10] or None
+                v["_descricao"] = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", str(d.get("description") or "")))).strip()[:4000]
+            out += vagas
+        except urllib.error.HTTPError as e:
+            if e.code == 429:
+                raise   # stop asking: the source error is counted by the caller
+            erros.append(tenant)   # a company that left InHire answers 4xx
+        except (OSError, ValueError):
+            erros.append(tenant)
+        time.sleep(pausa)
+    if erros and not out:
+        raise OSError(f"inhire: nenhuma empresa respondeu ({', '.join(erros[:3])})")
+    return out
+
+
 def board(nome):
     """Collector of a job board (fontes_boards.py, 05/10 idea 1): the model used to browse these boards in Chrome
     and that browsing was ~70% of the robot's tool output. Missing module/board -> KeyError (counted as a
     source error, never fatal)."""
+    if nome == "inhire":
+        return lambda ctx, termo: inhire(ctx)
     if fontes_boards is None:
         raise KeyError("fontes_boards ausente")
     fn = fontes_boards.BOARDS[nome]
