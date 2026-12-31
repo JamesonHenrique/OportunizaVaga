@@ -58,6 +58,7 @@ DEFAULTS = {
     "max_mostrada": 6,          # safety net: shown in N prompts and never even opened -> dropped too
     "max_dias": 14,             # older postings are dropped; 0 = no age cut (closed ones are still cut by triage)
     "prioridade_local": [],     # places (city/state words) whose jobs go first in the queue
+    "bolsa_min": None,          # internship stipend must be above this (vaga_check); unknown value is kept
     "intervalo_max_min": 480,   # ceiling of the wait that doubles after each collection with nothing new
     "embargo_dias": {},         # {fonte: N}: a job of that source is offered/triaged only N days after "publicada"
     "linkedin_geo_id": "106057199",  # LinkedIn geoId for Brazil; location=Brasil alone returns US jobs
