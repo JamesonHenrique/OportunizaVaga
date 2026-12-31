@@ -37,7 +37,7 @@ falhas = [n for n, ok in [
     ("closed jobs are left out", sorted(v["id"] for v in vagas) == ["inhire:a1", "inhire:a2", "inhire:a4"]),
     ("detail only for jobs that pass the filter", ok_vaga["_descricao"] == "Java & Spring" and ok_vaga["publicada"] == "2026-12-01"
      and all("_descricao" not in v for v in vagas if v["id"] != "inhire:a1")),
-    ("url, company and location", ok_vaga["url"] == "https://acme.inhire.app/vagas/a1" and ok_vaga["empresa"] == "Acme"
+    ("url, company and location", ok_vaga["url"] == "https://acme.inhire.app/vagas/a1/vaga" and ok_vaga["empresa"] == "Acme"
      and ok_vaga["local"] == "remoto" and vagas[-1]["local"] == "presencial - Porto Alegre, RS"),
     ("tenants rotate between collections", primeiro == {"acme"} and segundo == {"beta"}),
     ("no tenants, no requests", d.inhire(SimpleNamespace(cfg={"inhire_tenants": []})) == []),

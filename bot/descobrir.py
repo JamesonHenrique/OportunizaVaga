@@ -370,7 +370,7 @@ def inhire_vaga(tenant, j):
     lugar = ", ".join(x for x in (j.get("locationCity"), j.get("locationState")) if x) or str(j.get("location") or "")
     modo = INHIRE_MODO.get(j.get("workplaceType") or "", "")
     local = "remoto" if modo == "remoto" else " - ".join(x for x in (modo, lugar) if x)
-    return {"id": f"inhire:{j['jobId']}", "fonte": "inhire", "url": f"https://{tenant}.inhire.app/vagas/{j['jobId']}",
+    return {"id": f"inhire:{j['jobId']}", "fonte": "inhire", "url": f"https://{tenant}.inhire.app/vagas/{j['jobId']}/vaga",
             "titulo": str(j.get("displayName") or "").strip(), "empresa": tenant, "local": local, "publicada": None}
 
 
