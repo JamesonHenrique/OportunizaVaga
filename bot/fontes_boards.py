@@ -8,7 +8,7 @@ to apply. Same contract as descobrir.py: every parser returns dicts
 
 Layout: for each board a pure `parse_<name>(text)` (unit-tested offline against tests/fixtures/boards) and a
 `fetch_<name>(termo, get)` that builds the URL(s) and calls the injected `get(url) -> str` (at most 3 requests
-per call, so it stays polite). `termo` is ignored by boards without a search that works over HTTP.
+per call, so it stays polite; jerimum is the exception: listing plus one page per job of a board with a handful). `termo` is ignored by boards without a search that works over HTTP.
 
 Boards that need a browser are NOT in BOARDS (checked 2026-10-05; trabalhabrasil's old SSL error is gone, it
 now works with a browser-like User-Agent and is included):
@@ -20,6 +20,7 @@ now works with a browser-like User-Agent and is included):
 import html
 import json
 import re
+import time
 import unicodedata
 import urllib.parse
 from datetime import date, datetime, timezone
@@ -377,7 +378,47 @@ def fetch_himalayas(termo, get):
     return parse_himalayas(get("https://himalayas.app/jobs/api/search?" + q))
 
 
+# ---------------------------------------------------------------- Jerimum Jobs (IMD/UFRN, Natal)
+
+JERIMUM = "https://jerimumjobs.imd.ufrn.br"
+
+
+def parse_jerimum(page):
+    """Open jobs of the listing page. The card's "Natal/RN - Remoto" block is a hidden template repeated on every
+    card, so it is not data: the board is the Natal tech park's, hence "Natal, RN" and no work model."""
+    out = []
+    for card in page.split('class="item-card"')[1:]:
+        jid = re.search(r'href="/jerimumjobs/oportunidade/(\d+)"', card)
+        titulo = re.search(r"<h6[^>]*>(.*?)</h6>", card, re.S)
+        if jid and titulo:
+            out.append(_item("jerimum", jid.group(1), f"{JERIMUM}/jerimumjobs/oportunidade/{jid.group(1)}",
+                             _text(titulo.group(1)), "", "Natal, RN"))
+    return out
+
+
+def parse_jerimum_vaga(page):
+    """(company, description) of one job page."""
+    empresa = re.search(r'content="([^"]+?) publicou essa oportunidade', page)
+    corpo = page.split("Tenho Interesse", 1)[-1].split("Sobre a empresa", 1)[0]
+    return (html.unescape(empresa.group(1)).strip() if empresa else ""), _text(corpo)[:4000]
+
+
+def fetch_jerimum(termo, get):
+    """Listing plus one page per open job (the board is tiny: 7 jobs on 2026-12-30), 1 s apart, at most 10."""
+    out = parse_jerimum(get(JERIMUM + "/jerimumjobs/oportunidade/listar"))
+    for j in out[:10]:
+        time.sleep(1)
+        try:
+            j["empresa"], texto = parse_jerimum_vaga(get(j["url"]))
+        except OSError:
+            continue   # one job page failing does not drop the others
+        if texto:
+            j["_descricao"] = texto
+    return out
+
+
 BOARDS = {
+    "jerimum": fetch_jerimum,
     "himalayas": fetch_himalayas,
     "eu.dev.br": fetch_eudev,
     "infojobs": fetch_infojobs,

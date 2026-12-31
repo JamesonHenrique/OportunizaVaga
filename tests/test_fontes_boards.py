@@ -56,17 +56,20 @@ def main():
         calls.append(url)
         for key, name in (("eu.dev.br", "eudev"), ("infojobs", "infojobs"), ("geekhunter", "geekhunter"),
                           ("remotar", "remotar"), ("programathor", "programathor"), ("solides", "solides"), ("trabalhabrasil", "trabalhabrasil"),
-                          ("himalayas", "himalayas")):
+                          ("himalayas", "himalayas"), ("jerimumjobs", "jerimum")):
             if key in url:
                 return fixtures[name]
         raise AssertionError(url)
 
     fixtures["himalayas"] = json.dumps({"jobs": [{"title": "Desenvolvedor Junior", "companyName": "Acme",
                                                   "guid": "https://himalayas.app/companies/acme/jobs/dev"}]})
+    fixtures["jerimum"] = load("jerimum", "html")
+    fb.time.sleep = lambda s: None
+    limite = {"jerimum": 11}   # listing + one page per open job (a tiny board); everyone else: 3
     for fonte, fetch in fb.BOARDS.items():
         calls.clear()
         items = fetch("desenvolvedor junior", fake_get)
-        assert items and len(calls) <= 3, f"{fonte}: {len(calls)} requests"
+        assert items and len(calls) <= limite.get(fonte, 3), f"{fonte}: {len(calls)} requests"
         check_items(fonte, items)
     assert fb._slug("Desenvolvedor Júnior") == "desenvolvedor-junior"
     print("ok fetch_* wiring; all tests passed")

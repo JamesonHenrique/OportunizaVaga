@@ -31,6 +31,7 @@ import os
 import random
 import re
 import subprocess
+import ssl
 import sys
 import time
 import urllib.parse
@@ -137,13 +138,29 @@ class Ctx:
             self.score_re = vf.regex_lista(sorted(ws))
 
 
+# Hosts that serve the wrong intermediate certificate (browsers fetch the right one by themselves). The public
+# intermediate is added to the trust store for that host only; verification stays on.
+CERTS_EXTRA = {"jerimumjobs.imd.ufrn.br": "rnp-icpedu-gr46-ov-2025.pem"}
+
+
+def contexto_tls(host):
+    """SSL context for hosts in CERTS_EXTRA; None = urllib's default."""
+    nome = CERTS_EXTRA.get(host or "")
+    if not nome:
+        return None
+    ctx = ssl.create_default_context()
+    ctx.load_verify_locations(cafile=os.path.join(os.path.dirname(os.path.realpath(__file__)), "certs", nome))
+    return ctx
+
+
 def get(url, timeout=20, tentativas=3):
     """28/10 P2: um 5xx/timeout transitorio derrubava o termo inteiro (e a rodada). Agora 5xx/rede
     tentam 2s/4s; 4xx (inclusive 429) nunca tentam de novo — significam "pare"."""
     req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept-Language": "pt-BR,pt;q=0.9"})
+    contexto = contexto_tls(urllib.parse.urlsplit(url).hostname)
     for i in range(tentativas):
         try:
-            with urllib.request.urlopen(req, timeout=timeout) as r:
+            with urllib.request.urlopen(req, timeout=timeout, context=contexto) as r:
                 return r.read().decode("utf-8", "replace")
         except urllib.error.HTTPError as e:
             if e.code in (500, 502, 503, 504) and i + 1 < tentativas:
