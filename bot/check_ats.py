@@ -92,18 +92,21 @@ def norm(s):
     return re.sub(r"\s+", " ", s).strip().lower()
 
 
-def _allowlist_perfil():
-    """Profile terms; None when the profile cannot be read (missing, corrupt, not an object)."""
+def _carregar_dados():
+    """Load candidate profile JSON; None when missing, corrupt, or not an object."""
     try:
         with open(DADOS_JSON, encoding="utf-8") as fh:
             dados = json.load(fh)
     except (OSError, ValueError):
         return None
-    if not isinstance(dados, dict):
-        return None
-    partes = list(dados.get("experiencia", {}).get("tecnologias", []))
-    partes += list(dados.get("experiencia", {}).get("stacks_similares_jr", []) or [])
-    partes += list(dados.get("experiencia", {}).get("stacks_similares", []) or [])
+    return dados if isinstance(dados, dict) else None
+
+
+def _allowlist_from_dados(dados):
+    exp = dados.get("experiencia", {}) if isinstance(dados.get("experiencia"), dict) else {}
+    partes = list(exp.get("tecnologias", []))
+    partes += list(exp.get("stacks_similares_jr", []) or [])
+    partes += list(exp.get("stacks_similares", []) or [])
     partes += [p for p in str(dados.get("palavras_chave_ats", "")).split(",") if p.strip()]
     allow = set()
     for p in partes:
@@ -115,6 +118,12 @@ def _allowlist_perfil():
             if len(norm(pedaco)) >= 3:
                 allow.add(norm(pedaco))
     return allow
+
+
+def _allowlist_perfil():
+    """Profile terms; None when the profile cannot be read (missing, corrupt, not an object)."""
+    dados = _carregar_dados()
+    return None if dados is None else _allowlist_from_dados(dados)
 
 
 def _texto_pdf(path):
@@ -165,6 +174,262 @@ def termos_tecnicos(texto, allow):
     return ordem
 
 
+_REQ_HEADINGS = re.compile(
+    r"^(?:requisitos(?:\s+(?:obrigatorios|basicos|minimos|tecnicos|essenciais))?"
+    r"|pre[- ]?requisitos"
+    r"|qualificacoes(?:\s+(?:obrigatorias|minimas|basicas|necessarias))?"
+    r"|o que (?:voce precisa|esperamos|buscamos)"
+    r"|requirements|required qualifications|mandatory requirements|must[- ]have|minimum qualifications|basic qualifications)$"
+)
+_DES_HEADINGS = re.compile(
+    r"^(?:diferencia(?:l|is)|requisitos\s+desejaveis|desejave(?:l|is)|sera\s+(?:um\s+|considerado\s+)?diferencial"
+    r"|e\s+um\s+diferencial|o que conta como diferencial|bonus|plus|nice[- ]to[- ]have"
+    r"|preferred qualifications|good[- ]to[- ]have|extras?)$"
+)
+_END_HEADINGS = re.compile(
+    r"^(?:responsabilidades|atividades|o que voce vai fazer|beneficios|sobre a empresa|sobre nos"
+    r"|etapas|processo seletivo|como se candidatar|regime|modelo de trabalho|remuneracao|salario"
+    r"|localizacao|local de trabalho|informacoes adicionais|responsibilities|benefits|about us"
+    r"|what you will do|how to apply|compensation|location)$"
+)
+_INLINE_REQ = re.compile(
+    r"\b(requisitos(?:\s+(?:obrigatorios|basicos|minimos))?|pre[- ]?requisitos|requirements|must[- ]have)\s*:\s*(.+)",
+    re.I,
+)
+_INLINE_STOP = re.compile(
+    r"\b(?:diferencia(?:l|is)|desejave(?:l|is)|nice[- ]to[- ]have|preferred|bonus|beneficios|responsabilidades|benefits)\s*:",
+    re.I,
+)
+_INLINE_DES_MARK = re.compile(
+    r"\(\s*(?:diferencial|desejavel|opcional|plus|nice[- ]to[- ]have)\s*\)"
+    r"|\b(?:sera um diferencial|como diferencial|nao obrigatori[oa]|nice[- ]to[- ]have)\b"
+)
+_BULLET = re.compile(r"^\s*(?:[-*•–—]|\d+[.)])\s*")
+
+_DEGREE_REQ = re.compile(
+    r"\b(?:ensino\s+superior\s+completo|formacao\s+(?:superior|academica)?\s*completa"
+    r"|graduacao\s+completa|superior\s+completo|bachelor'?s?\s+degree\s+required"
+    r"|degree\s+(?:completed|required))\b"
+)
+_YEARS_REQ = re.compile(
+    r"(?:minimo|no minimo|pelo menos|at least|minimum(?: of)?)\s+(?:de\s+)?(\d{1,2})\s*\+?\s*(?:anos?|years?)\b"
+    r"|(\d{1,2})\s*\+?\s*(?:anos?|years?)\s+(?:de\s+experiencia|of\s+(?:[\w-]+\s+){0,3}experience|experience)\b"
+)
+_LANG_REQ = re.compile(
+    r"\b(ingles|english|espanhol|spanish)\b[^.;,\n]{0,25}?\b(fluente|fluent|nativo|native|avancado|advanced|c2|c1|b2|intermediario)\b"
+    r"|\b(fluente|fluent|nativo|native|avancado|advanced|c2|c1|b2|intermediario)\b[^.;,\n]{0,15}?\b(ingles|english|espanhol|spanish)\b"
+)
+_CITY_REQ = re.compile(
+    r"\b(?:residir|morar|presencial(?:mente)?|hibrid[oa]|on[- ]?site|hybrid)\b[^.;\n]{0,30}?\b(?:em|no|na|in)\s+([^.;\n()]{2,50})",
+    re.I,
+)
+_LANG_LEVEL = {
+    "basico": 1, "basic": 1, "a1": 1, "a2": 1,
+    "intermediario": 2, "intermediate": 2, "b1": 2,
+    "b2": 3,
+    "avancado": 4, "advanced": 4, "c1": 4,
+    "fluente": 5, "fluent": 5, "nativo": 5, "native": 5, "c2": 5,
+}
+_LANG_KEY = {
+    "ingles": "ingles", "english": "ingles",
+    "espanhol": "espanhol", "spanish": "espanhol",
+}
+_NEG_REMOTO_ATS = re.compile(r"\b(?:nao|sem|no)\b[^.;\n]{0,25}\bremot\w*")
+_REMOTO_ATS = re.compile(r"\b(?:remot[oa]|remote|home\s*office|anywhere)\b")
+
+
+def _clean_heading(line):
+    return norm(_BULLET.sub("", line).strip(" :#*_-"))
+
+
+def _split_inline_items(chunk):
+    parts = []
+    for seg in re.split(r"[;\n]+", chunk):
+        seg = seg.strip(" .")
+        if not seg:
+            continue
+        if "," in seg and len(seg.split()) <= 18:
+            parts.extend(p.strip(" .") for p in seg.split(",") if p.strip(" ."))
+        else:
+            parts.append(seg)
+    return parts
+
+
+def _extrair_requisitos_obrigatorios(texto):
+    """Extract mandatory requirement items from a job posting.
+    Returns (section_found: bool, items: list[str]). Desirable sections/markers are excluded."""
+    lines = texto.splitlines()
+    found = False
+    mode = None  # "req" | "des" | None
+    items = []
+    for raw in lines:
+        stripped = raw.strip()
+        if not stripped:
+            continue
+        h = _clean_heading(stripped)
+        if _DES_HEADINGS.match(h):
+            mode = "des"
+            continue
+        if _REQ_HEADINGS.match(h):
+            found = True
+            mode = "req"
+            continue
+        if _END_HEADINGS.match(h):
+            mode = None
+            continue
+        m_inline = _INLINE_REQ.search(stripped)
+        if m_inline:
+            found = True
+            chunk = m_inline.group(2)
+            stop = _INLINE_STOP.search(chunk)
+            if stop:
+                chunk = chunk[:stop.start()]
+            for p in _split_inline_items(chunk):
+                if not _INLINE_DES_MARK.search(norm(p)):
+                    items.append(p)
+            continue
+        if mode == "req":
+            item = _BULLET.sub("", stripped).strip()
+            if item and not _INLINE_DES_MARK.search(norm(item)):
+                items.append(item)
+    return found, items
+
+
+def _candidate_degree_incomplete(dados):
+    form = dados.get("formacao")
+    if isinstance(form, dict):
+        status = norm(form.get("status") or "")
+        if any(w in status for w in ("cursando", "em andamento", "andamento", "incompleto", "previsao")):
+            return True
+        if any(w in status for w in ("concluido", "concluida", "completo", "completa", "formado", "formada")):
+            return False
+    elif isinstance(form, str):
+        fn = norm(form)
+        if any(w in fn for w in ("cursando", "em andamento", "previsao")):
+            return True
+    elif isinstance(form, list):
+        has_complete = False
+        has_progress = False
+        for entry in form:
+            fn = norm(json.dumps(entry, ensure_ascii=False))
+            if any(w in fn for w in ("concluido", "concluida", "completo", "completa", "formado")):
+                has_complete = True
+            if any(w in fn for w in ("cursando", "em andamento", "previsao")):
+                has_progress = True
+        if has_progress and not has_complete:
+            return True
+    return False
+
+
+def _candidate_years(dados):
+    exp = dados.get("experiencia") if isinstance(dados.get("experiencia"), dict) else {}
+    for val in (exp.get("anos"), dados.get("experiencia_max_anos")):
+        if isinstance(val, (int, float)):
+            return val
+    return None
+
+
+def _candidate_lang_level(dados, lang_key):
+    idiomas = dados.get("idiomas")
+    if isinstance(idiomas, dict):
+        for k, v in idiomas.items():
+            if _LANG_KEY.get(norm(k)) == lang_key:
+                vn = norm(v)
+                for lbl, lvl in _LANG_LEVEL.items():
+                    if re.search(r"\b" + re.escape(lbl) + r"\b", vn):
+                        return lvl
+    elif isinstance(idiomas, (list, str)):
+        text = " ".join(str(x) for x in idiomas) if isinstance(idiomas, list) else idiomas
+        tn = norm(text)
+        for m in _LANG_REQ.finditer(tn):
+            lk = _LANG_KEY.get(m.group(1) or m.group(4))
+            lbl = m.group(2) or m.group(3)
+            if lk == lang_key and lbl in _LANG_LEVEL:
+                return _LANG_LEVEL[lbl]
+    return None
+
+
+def _candidate_cities(dados):
+    cids = []
+    if isinstance(dados.get("cidades"), list):
+        cids.extend(norm(c) for c in dados["cidades"] if norm(c))
+    if dados.get("local"):
+        for part in re.split(r"[,/\-]", str(dados["local"])):
+            p = norm(part)
+            if len(p) >= 2:
+                cids.append(p)
+    return list(dict.fromkeys(cids))
+
+
+def _posting_has_remote(texto):
+    tn = norm(texto)
+    for m in _REMOTO_ATS.finditer(tn):
+        prefix = tn[max(0, m.start() - 35):m.start()]
+        if not _NEG_REMOTO_ATS.search(prefix):
+            return True
+    return False
+
+
+def _eliminatory_reason(item, dados, has_remote):
+    """Return a short Portuguese reason string if a mandatory item is eliminatory and unmet, else None."""
+    inorm = norm(item)
+    if _DEGREE_REQ.search(inorm) and _candidate_degree_incomplete(dados):
+        return "formacao superior completa exigida (perfil em andamento)"
+    cand_years = _candidate_years(dados)
+    if cand_years is not None:
+        years = [int(next(g for g in m.groups() if g)) for m in _YEARS_REQ.finditer(inorm)]
+        years = [y for y in years if y < 10]
+        if years and min(years) > cand_years:
+            return f"minimo de {min(years)} anos exigido (perfil: {cand_years})"
+    for m in _LANG_REQ.finditer(inorm):
+        lang_raw = m.group(1) or m.group(4)
+        lvl_raw = m.group(2) or m.group(3)
+        lang_key = _LANG_KEY.get(lang_raw)
+        req_lvl = _LANG_LEVEL.get(lvl_raw)
+        cand_lvl = _candidate_lang_level(dados, lang_key) if lang_key else None
+        if req_lvl and cand_lvl is not None and cand_lvl < req_lvl:
+            return f"{lang_key} {lvl_raw} exigido (abaixo do perfil)"
+    if not has_remote:
+        cidades = _candidate_cities(dados)
+        if cidades:
+            cid_rx = re.compile(r"(?<![a-z0-9])(" + "|".join(re.escape(c) for c in cidades) + r")(?![a-z0-9])")
+            m_city = _CITY_REQ.search(item)
+            if m_city:
+                req_place = re.split(r"\b(?:ou|mas|or|but)\b", m_city.group(1), maxsplit=1, flags=re.I)[0].strip(" ,;:-/")
+                req_place_n = norm(req_place)
+                if req_place_n and not cid_rx.search(req_place_n):
+                    # Ensure fragment looks like a city/state (capitalized word or City/UF), not prose.
+                    if re.search(r"[A-Z][a-z]+|[A-Z]{2}\b", req_place):
+                        return f"cidade exigida ({req_place[:35]}) fora do perfil"
+    return None
+
+
+def avaliar_requisitos(texto_anuncio, texto_cv, dados, allow):
+    """Rule-based mandatory requirements decision (no LLM calls)."""
+    encontrada, itens = _extrair_requisitos_obrigatorios(texto_anuncio)
+    if not encontrada:
+        return {"encontrada": False, "atendidos": [], "faltando": [], "eliminatorios": []}
+    has_remote = _posting_has_remote(texto_anuncio)
+    atendidos, faltando, eliminatorios = [], [], []
+    for item in itens:
+        elim = _eliminatory_reason(item, dados, has_remote)
+        if elim:
+            eliminatorios.append((item, elim))
+            continue
+        ts = termos_tecnicos(item, allow)
+        if ts:
+            if all(presente(n, texto_cv) for n, _ in ts):
+                atendidos.append(item)
+            else:
+                faltando.append(item)
+    return {
+        "encontrada": True,
+        "atendidos": atendidos,
+        "faltando": faltando,
+        "eliminatorios": eliminatorios,
+    }
+
+
 def main(argv):
     if len(argv) != 3:
         print(__doc__)
@@ -175,17 +440,19 @@ def main(argv):
             print("NAO VERIFICAVEL: arquivo nao encontrado: %s — isto nao conta como aprovado." % p)
             return 2
 
-    allow = _allowlist_perfil()
-    if allow is None:
+    dados = _carregar_dados()
+    if dados is None:
         print("NAO VERIFICAVEL: perfil ilegivel ou ausente (%s) — sem ele a cobertura do perfil nao "
               "pode ser medida. Corrija o arquivo; isto nao conta como aprovado." % DADOS_JSON)
         return 2
+    allow = _allowlist_from_dados(dados)
     try:
         texto_cv = norm(_texto_pdf(cv_path))
     except NaoVerificavel as e:
         print("NAO VERIFICAVEL: %s — isto nao conta como aprovado." % e)
         return 2
-    texto_an = open(anuncio_path, encoding="utf-8", errors="replace").read()
+    with open(anuncio_path, encoding="utf-8", errors="replace") as fh:
+        texto_an = fh.read()
 
     termos = termos_tecnicos(texto_an, allow)
     if not termos:
@@ -210,12 +477,28 @@ def main(argv):
     if cob_perfil is not None:
         print("cobertura dos termos DO PERFIL: %d%%" % cob_perfil)
     if faltando_perfil:
-        print("FALTA no CV (exista no perfil — coloque no resumo/kw do spec): "
+        print("FALTA no CV (presente no perfil — confira se faz sentido no CV real): "
               + ", ".join(o for _, o in faltando_perfil))
     if faltando_fora:
         print("fora do perfil (NAO invente; sinal de desalinhamento da vaga): "
               + ", ".join(o for _, o in faltando_fora))
 
+    req = avaliar_requisitos(texto_an, texto_cv, dados, allow)
+    if not req["encontrada"]:
+        print("requisitos obrigatorios: secao nao reconhecida — nao reprovado por esse criterio.")
+    else:
+        if req["atendidos"]:
+            print("requisitos obrigatorios atendidos: " + "; ".join(req["atendidos"]))
+        if req["faltando"]:
+            print("requisitos obrigatorios faltando: " + "; ".join(req["faltando"]))
+        if req["eliminatorios"]:
+            print("requisitos eliminatorios nao atendidos: "
+                  + "; ".join(f"{item} ({motivo})" for item, motivo in req["eliminatorios"]))
+
+    if req["eliminatorios"]:
+        print("REPROVADO: requisito eliminatorio nao atendido — "
+              + "; ".join(motivo for _, motivo in req["eliminatorios"]))
+        return 1
     if cob_perfil is None:
         print("REPROVADO: nenhum termo tecnico do anuncio esta no perfil — vaga desalinhada; "
               "reavalie se vale candidatar (nao invente termos).")
