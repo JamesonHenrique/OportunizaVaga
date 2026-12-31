@@ -175,7 +175,7 @@ def termos_tecnicos(texto, allow):
 
 
 _REQ_HEADINGS = re.compile(
-    r"^(?:requisitos(?:\s+(?:obrigatorios|basicos|minimos|tecnicos|essenciais))?"
+    r"^(?:(?:principais\s+)?requisitos(?:\s+(?:obrigatorios|basicos|minimos|tecnicos|essenciais|da vaga|e\s+qualificacoes))?"
     r"|pre[- ]?requisitos"
     r"|qualificacoes(?:\s+(?:obrigatorias|minimas|basicas|necessarias))?"
     r"|o que (?:voce precisa|esperamos|buscamos)"
@@ -373,7 +373,8 @@ def _posting_has_remote(texto):
 def _eliminatory_reason(item, dados, has_remote):
     """Return a short Portuguese reason string if a mandatory item is eliminatory and unmet, else None."""
     inorm = norm(item)
-    if _DEGREE_REQ.search(inorm) and _candidate_degree_incomplete(dados):
+    if (_DEGREE_REQ.search(inorm) and not re.search(r"\b(?:cursando|andamento|in progress)\b", inorm)
+            and _candidate_degree_incomplete(dados)):
         return "formacao superior completa exigida (perfil em andamento)"
     cand_years = _candidate_years(dados)
     if cand_years is not None:

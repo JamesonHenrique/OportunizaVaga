@@ -171,5 +171,21 @@ class MandatoryRequirementsTests(unittest.TestCase):
         return ""
 
 
+class HeadingVariants(unittest.TestCase):
+    def test_requisitos_e_qualificacoes_is_a_requirements_section(self):
+        import check_ats
+        found, items = check_ats._extrair_requisitos_obrigatorios("Requisitos e Qualificações:\n- Cursando TI\nBenefícios:\n- VT")
+        self.assertEqual((found, items), (True, ["Cursando TI"]))
+
+
+class DegreeInProgressAccepted(unittest.TestCase):
+    def test_complete_or_in_progress_is_not_eliminatory(self):
+        import check_ats
+        d = {"formacao": [{"status": "cursando"}]}
+        self.assertIsNone(check_ats._eliminatory_reason("Ensino superior completo ou cursando em TI", d, False))
+        self.assertIsNone(check_ats._eliminatory_reason("Superior completo ou em andamento", d, False))
+        self.assertIsNotNone(check_ats._eliminatory_reason("Graduação completa em Computação", d, False))
+
+
 if __name__ == "__main__":
     unittest.main()
