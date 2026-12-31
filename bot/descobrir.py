@@ -54,7 +54,8 @@ DEFAULTS = {
     "gupy_limite": 2000,        # max jobs per Gupy term, fetched in pages of 100 until a page comes back short   # 01/10: the portal page brings 10 jobs per term (old API: 30)
     "max_ofertas": 2,           # a job the model OPENED in N rounds and never registered is dropped
     "max_mostrada": 6,          # safety net: shown in N prompts and never even opened -> dropped too
-    "max_dias": 14,             # same recency rule as the prompt
+    "max_dias": 14,             # older postings are dropped; 0 = no age cut (closed ones are still cut by triage)
+    "prioridade_local": [],     # places (city/state words) whose jobs go first in the queue
     "embargo_dias": {},         # {fonte: N}: a job of that source is offered/triaged only N days after "publicada"
     "linkedin_geo_id": "106057199",  # LinkedIn geoId for Brazil; location=Brasil alone returns US jobs
     "linkedin_dias": 7,
@@ -443,7 +444,7 @@ def motivo_filtro(ctx, v, pular_empresas, hoje=None):
         return "tipo"
     if ctx.stack_fora and ctx.stack_fora.search(nt) and not (ctx.stack_boa and ctx.stack_boa.search(nt)):
         return "stack"
-    if v.get("publicada"):
+    if v.get("publicada") and int(ctx.cfg["max_dias"]) > 0:
         try:
             limite = ((hoje or agora()) - timedelta(days=int(ctx.cfg["max_dias"]))).date()
             if datetime.fromisoformat(v["publicada"]).date() < limite:
@@ -877,10 +878,14 @@ def pendentes(fila, cfg=None, hoje=None):
             return datetime.fromisoformat(v.get("publicada") or "").toordinal()
         except ValueError:
             return 0
-    # LinkedIn has top priority, then best score, least offered, newest first (undated last)
+    lugares = [vf.norm(p) for p in (cfg or {}).get("prioridade_local") or []]
+    local_re = re.compile(r"\b(?:" + "|".join(map(re.escape, lugares)) + r")\b") if lugares else None
+
+    # Preferred places first, then LinkedIn, best score, least offered, newest first (undated last)
     return sorted(
         vs,
         key=lambda v: (
+            0 if local_re and local_re.search(vf.norm(v.get("local") or "")) else 1,
             0 if str(v.get("fonte") or "").lower() == "linkedin" else 1,
             -v.get("score", 0),
             v.get("ofertas", 0),
