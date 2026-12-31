@@ -12,6 +12,7 @@ found only AFTER the model opened and read the posting. This decides the obvious
 CONSERVATIVE by design: it only rejects on clear evidence. Doubt -> COMPATIVEL (the model judges).
 
 Everything is driven by the active profile (perfil.json) and the optional descoberta.json:
+  bolsa_min (descoberta.json)  internship stipend must be above this; unknown is kept
   niveis / niveis_recusados   accepted / refused levels (level words come from vagas_filtros)
   experiencia_max_anos        years ceiling; a posting whose lowest requirement is above it is out
                               (null = no ceiling). Years >= 10 are company age, never a requirement.
@@ -61,6 +62,10 @@ ANOS = re.compile(r"(\d{1,2})\s*\+?\s*(?:anos?|years?)\s+(?:de\s+experiencia|of\
                   # 10/10: "minimo 5 anos em java", "pelo menos 4 anos com", "at least 3 years" slipped through
                   r"|(?:minimo|no minimo|pelo menos|at least|minimum(?: of)?)\s+(?:de\s+)?(\d{1,2})\s*\+?\s*(?:anos?|years?)\b"
                   r"|(\d{1,2})\s*\+?\s*anos?\s+(?:atuando|trabalhando)\s+(?:com|em)\b")
+# Internship stipend stated in the posting ("Bolsa: R$ 600,00", "bolsa-auxilio de R$ 800 a R$ 1.500").
+ESTAGIO = re.compile(r"\b(estagi\w+|intern|internship)\b")
+VALOR = r"r\$\s*(\d{1,3}(?:\.\d{3})+|\d+)(?:,\d{1,2})?"
+BOLSA = re.compile(r"\bbolsa\b(?:[- ]aux(?:ilio|\.)?)?[^\d\n$.;]{0,30}?" + VALOR + r"(?:\s*(?:a|ate|-)\s*" + VALOR + r")?")
 PRESENCIAL = re.compile(r"\b(100%\s+(presencial|on-?site)|trabalho\s+presencial|modelo\s+(de\s+trabalho\s*)?:?\s*presencial|"
                         r"regime\s+presencial|atuacao\s+presencial|work\s+model:?\s*on-?site)")
 HIBRIDO = re.compile(r"\b(modelo\s+(de\s+trabalho\s*)?:?\s*hibrido|regime\s+hibrido|atuacao\s+hibrida|hibrido\s*\(\d|"
@@ -90,6 +95,7 @@ def configurar(info, cfg=None):
         "estrito": set(aceitos) <= baixos,   # title without an accepted level word is a signal only for entry-level profiles
         "max_anos": info.get("experiencia_max_anos"),
         "modelos": info["modelos"],
+        "bolsa_min": cfg.get("bolsa_min"),
         "stack_fora": _lista(cfg.get("stack_evitar")),
         "stack_boa": _lista(cfg.get("stack_preferida")),
     }
@@ -122,6 +128,11 @@ def avaliar(texto, titulo="", nivel_oficial=None, conf=None):
         return False, f"nivel ({m.group(0)[:40]})"
     if teto is not None and anos and min(anos) > teto:
         return False, f"experiencia ({min(anos)}+ anos exigidos, teto do perfil {teto})"
+    minimo = conf.get("bolsa_min")
+    if minimo and ESTAGIO.search(ti):   # unknown stipend is kept; only a stated one at or below the floor drops
+        valores = [int(g.replace(".", "")) for x in BOLSA.finditer(t) for g in x.groups() if g]
+        if valores and max(valores) <= minimo:
+            return False, f"bolsa (R$ {max(valores)}, precisa ser acima de {minimo})"
     modelos = conf["modelos"]
     escape = "remoto" in modelos and REMOTO.search(t)
     for nome, rx in (("presencial", PRESENCIAL), ("hibrido", HIBRIDO)):
