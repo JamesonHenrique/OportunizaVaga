@@ -37,6 +37,12 @@ def _n(t):
     return "".join(c for c in t if not unicodedata.combining(c))
 
 
+def _strip_accents(t):
+    """Case-preserving accent removal (keeps uppercase state abbreviations like SP/RJ/PE distinct)."""
+    t = unicodedata.normalize("NFKD", str(t or ""))
+    return "".join(c for c in t if not unicodedata.combining(c))
+
+
 # Seniority stated AS the role ("desenvolvedor senior", "nivel pleno", "vaga para pleno"); only the
 # unambiguous words of each refused level (the title matcher of vagas_filtros also has "ii", "iv"...).
 PAPEL = r"(desenvolvedor\w*|engenheir\w*|analista|programador\w*|developer|engineer|nivel|vaga)"
@@ -71,6 +77,98 @@ PRESENCIAL = re.compile(r"\b(100%\s+(presencial|on-?site)|trabalho\s+presencial|
 HIBRIDO = re.compile(r"\b(modelo\s+(de\s+trabalho\s*)?:?\s*hibrido|regime\s+hibrido|atuacao\s+hibrida|hibrido\s*\(\d|"
                      r"work\s+model:?\s*hybrid)")
 REMOTO = re.compile(r"\b(100%\s+remot\w*|remot[oa]|remote|home\s*office|anywhere)\b")
+_NEG_REMOTO = re.compile(
+    r"(?:\bnao\b|\bsem\b|\bno\b|\bnot\b)(?:\s+(?:e|aceita|aceitamos|oferece|oferecemos|ha|possui|tem|existe|opcao|possibilidade|modelo|regime|trabalho|de|para|a|o|um|uma|totalmente|100%)){0,5}\s*$"
+)
+# Work-model keyword followed by a preposition/delimiter inside the same clause (no sentence crossing).
+_MODO_LOCAL_CLAUSE = re.compile(
+    r"\b(?P<modo>presencial(?:mente)?|hibrid[oa]|on[- ]?site|hybrid)\b"
+    r"[^.;\n]{0,35}?\b(?:em|no|na|in)\s+(?P<rest>[^.;\n]{2,60})"
+    r"|\b(?P<modo2>presencial(?:mente)?|hibrid[oa]|on[- ]?site|hybrid)\b"
+    r"\s*(?:-|:|/|\()\s*(?P<rest2>[^.;\n)]{2,60})",
+    re.I,
+)
+_BR_UF = r"(?:AC|AL|AP|AM|BA|CE|DF|ES|GO|MA|MT|MS|MG|PA|PB|PR|PE|PI|RJ|RN|RS|RO|RR|SC|SP|SE|TO)"
+_UF_STANDALONE = re.compile(rf"(?<![A-Za-z]){_BR_UF}(?![A-Za-z])")
+_CITY_UF = re.compile(r"([A-Z][A-Za-z' -]{1,35}?)\s*(?:,|/|\s-\s)\s*([A-Z]{2})(?![A-Za-z])")
+_KNOWN_PLACES = re.compile(
+    r"\b("
+    r"sao paulo|rio de janeiro|belo horizonte|curitiba|porto alegre|recife|fortaleza|salvador|"
+    r"brasilia|campinas|florianopolis|goiania|manaus|belem|joao pessoa|maceio|aracaju|vitoria|"
+    r"cuiaba|campo grande|teresina|sao luis|guarulhos|osasco|barueri|alphaville|santo andre|"
+    r"sao bernardo|sao jose dos campos|ribeirao preto|sorocaba|uberlandia|contagem|niteroi|"
+    r"londrina|maringa|joinville|blumenau|caxias do sul|porto velho|palmas|macapa|boa vista|"
+    r"rio branco|juiz de fora|feira de santana|caruaru|olinda|jaboatao|"
+    r"sao jose do rio preto|piracicaba|bauru|jundiai|santos|sao vicente|praia grande|"
+    r"ceara|pernambuco|paraiba|bahia|minas gerais|parana|santa catarina|rio grande do sul|"
+    r"espirito santo|distrito federal|goias|amazonas|maranhao|piaui|alagoas|sergipe|"
+    r"mato grosso|mato grosso do sul|tocantins|rondonia|roraima|amapa|acre|para|"
+    r"austin|new york|san francisco|seattle|london|lisbon|lisboa|porto|berlin|dublin|toronto"
+    r")\b"
+)
+
+
+def _tem_remoto(t):
+    """True when text mentions remote without a close preceding negation ('nao e remoto', 'sem opcao remota')."""
+    for m in REMOTO.finditer(t):
+        prefix = t[max(0, m.start() - 40):m.start()]
+        if not _NEG_REMOTO.search(prefix):
+            return True
+    return False
+
+
+def _extrair_lugar(raw_fragment):
+    """Return a clean place evidence string when raw_fragment looks like a city/state, else ''."""
+    frag = str(raw_fragment or "").strip(" \t,;:-/")
+    m_cu = _CITY_UF.search(frag)
+    if m_cu:
+        return m_cu.group(0).strip()
+    frag_low = _n(frag)
+    m_kp = _KNOWN_PLACES.search(frag_low)
+    if m_kp:
+        return m_kp.group(0)
+    # Match standalone uppercase state code (e.g. "SP", "RJ") only at the start of the fragment.
+    m_uf = _UF_STANDALONE.match(frag)
+    if m_uf:
+        return m_uf.group(0)
+    return ""
+
+
+def _cidade_fora(texto, local, conf):
+    """Return (modelo_nome, evidence) when an on-site/hybrid posting clearly points outside conf['cidades'].
+    Conservative: ambiguous text with no identifiable place returns None."""
+    cidades = conf.get("cidades")
+    if not cidades:
+        return None
+    raw = _strip_accents(texto)
+    for m in _MODO_LOCAL_CLAUSE.finditer(raw):
+        modo_raw = (m.group("modo") or m.group("modo2") or "").lower()
+        rest = m.group("rest") or m.group("rest2") or ""
+        # Truncate before contrasting conjunctions that start a different clause.
+        rest = re.split(r"\b(?:mas|porem|contudo|ou|e tambem|but|or)\b", rest, maxsplit=1, flags=re.I)[0]
+        lugar = _extrair_lugar(rest)
+        if not lugar:
+            continue
+        if cidades.search(_n(lugar)):
+            return None  # Explicitly inside an accepted city/state.
+        nome = "hibrido" if modo_raw.startswith(("hibrid", "hybrid")) else "presencial"
+        return nome, f"{nome} em {lugar}"
+    # Fallback: check the structured job location field when provided.
+    loc_raw = _strip_accents(local).strip()
+    loc_n = _n(local).strip()
+    if loc_n and not cidades.search(loc_n) and not _tem_remoto(loc_n):
+        lugar_loc = _extrair_lugar(loc_raw)
+        if lugar_loc:
+            loc_modo = re.search(r"\b(presencial|on[- ]?site|hibrid[oa]|hybrid)\b", loc_n)
+            t_n = _n(texto)
+            if loc_modo:
+                nome = "hibrido" if loc_modo.group(1).startswith(("hibrid", "hybrid")) else "presencial"
+                return nome, f"{nome} em {lugar_loc}"
+            if PRESENCIAL.search(t_n):
+                return "presencial", f"presencial ({lugar_loc})"
+            if HIBRIDO.search(t_n):
+                return "hibrido", f"hibrido ({lugar_loc})"
+    return None
 
 
 def _lista(palavras):
@@ -87,6 +185,9 @@ def configurar(info, cfg=None):
     if "junior" in aceitos:
         bom.append(r"entry[- ]level")
     fora_palavras = [PALAVRAS_PAPEL[n] for n in info["niveis_recusados"] if n in PALAVRAS_PAPEL]
+    cids = [_n(c).strip() for c in info.get("cidades") or [] if _n(c).strip()]
+    cidades_rx = (re.compile(r"(?<![a-z0-9])(" + "|".join(sorted(map(re.escape, cids), key=len, reverse=True)) + r")(?![a-z0-9])")
+                  if cids else None)
     return {
         "aceitos_oficial": set(aceitos) | ({"estagio"} if baixos & set(aceitos) else set()),
         "bom": re.compile(r"\b(" + "|".join(bom) + r")\b"),
@@ -95,15 +196,17 @@ def configurar(info, cfg=None):
         "estrito": set(aceitos) <= baixos,   # title without an accepted level word is a signal only for entry-level profiles
         "max_anos": info.get("experiencia_max_anos"),
         "modelos": info["modelos"],
+        "cidades": cidades_rx,
         "bolsa_min": cfg.get("bolsa_min"),
         "stack_fora": _lista(cfg.get("stack_evitar")),
         "stack_boa": _lista(cfg.get("stack_preferida")),
     }
 
 
-def avaliar(texto, titulo="", nivel_oficial=None, conf=None):
+def avaliar(texto, titulo="", nivel_oficial=None, conf=None, local=""):
     """(True, "") when compatible or doubtful; (False, 'motivo (evidencia)') on clear evidence.
     nivel_oficial = LinkedIn "Nivel de experiencia" when known (e.g. "Pleno-senior", "Junior").
+    local = optional structured location field from the job card/API (e.g. "São Paulo, SP").
     conf = configurar(...) result; default = the active profile."""
     conf = conf or carregar_conf()
     t, ti = _n(texto), _n(titulo)
@@ -134,11 +237,15 @@ def avaliar(texto, titulo="", nivel_oficial=None, conf=None):
         if valores and max(valores) <= minimo:
             return False, f"bolsa (R$ {max(valores)}, precisa ser acima de {minimo})"
     modelos = conf["modelos"]
-    escape = "remoto" in modelos and REMOTO.search(t)
+    escape = "remoto" in modelos and _tem_remoto(t)
     for nome, rx in (("presencial", PRESENCIAL), ("hibrido", HIBRIDO)):
         m = rx.search(t)
         if m and nome not in modelos and not escape:
             return False, f"modelo ({m.group(0)[:40]})"
+    if not escape:
+        fora_cid = _cidade_fora(texto, local, conf)
+        if fora_cid:
+            return False, f"modelo ({fora_cid[1][:40]} fora das cidades do perfil)"
     if conf["stack_fora"] and conf["stack_boa"]:   # both lists empty/one empty = rule off
         fora = {x.group(0) for x in conf["stack_fora"].finditer(t)}
         boa = {x.group(0) for x in conf["stack_boa"].finditer(t)}
@@ -152,21 +259,21 @@ SALARIO = re.compile(r"(r\$|us\$|usd|brl)\s*\d[\d.,]*(\s*(mil|k))?")
 ESTADOS = ("confirmado", "incompativel", "desconhecido")
 
 
-def explicar(texto, titulo="", nivel_oficial=None, conf=None):
+def explicar(texto, titulo="", nivel_oficial=None, conf=None, local=""):
     """Explainable view of the SAME rules as avaliar() (10/10). Never changes the verdict: avaliar() decides.
 
     Returns {"compativel": bool, "motivo": str, "criterios": {...}, "cobertura": "c/t"} where each criterio is
     {"estado": confirmado | incompativel | desconhecido, "evidencia": str}:
       nivel        accepted level word in title/description or LinkedIn official level
       experiencia  years required vs. the profile ceiling (experiencia_max_anos)
-      modelo       remote / hybrid / on-site stated vs. accepted modelos
+      modelo       remote / hybrid / on-site stated vs. accepted modelos and cidades
       stack        profile stack (stack_preferida) and foreign stack (stack_evitar) found in the text
       contrato     contract type stated (informational: the profile has no contract rule)
       salario      salary stated (informational)
     Missing information is "desconhecido", never "confirmado". cobertura = confirmed criteria / criteria that
     have a rule (nivel, experiencia, modelo, stack when configured). It is NOT a probability of being hired."""
     conf = conf or carregar_conf()
-    ok, motivo = avaliar(texto, titulo, nivel_oficial, conf)
+    ok, motivo = avaliar(texto, titulo, nivel_oficial, conf, local=local)
     t, ti = _n(texto), _n(titulo)
     of = _n(nivel_oficial).strip() if nivel_oficial else ""
     c = {}
@@ -227,10 +334,22 @@ def main(argv):
         except OSError as e:
             print(f"erro: {e}")
             return 2
-        args = [x for x in argv[2:] if x != "--json"]
+        args = []
+        local = ""
+        i = 2
+        while i < len(argv):
+            if argv[i] == "--json":
+                i += 1
+                continue
+            if argv[i] == "--local" and i + 1 < len(argv):
+                local = argv[i + 1]
+                i += 2
+                continue
+            args.append(argv[i])
+            i += 1
         titulo, oficial = (args[0] if args else ""), (args[1] if len(args) > 1 else None)
         if argv[0] == "explicar":
-            e = explicar(texto, titulo, oficial)
+            e = explicar(texto, titulo, oficial, local=local)
             if "--json" in argv:
                 print(json.dumps(e, ensure_ascii=False))
             else:
@@ -238,7 +357,7 @@ def main(argv):
                 for k, v in e["criterios"].items():
                     print(f"  {k:<12} {v['estado']:<13} {v['evidencia']}")
             return 0 if e["compativel"] else 1
-        ok, motivo = avaliar(texto, titulo, oficial)
+        ok, motivo = avaliar(texto, titulo, oficial, local=local)
         print("COMPATIVEL" if ok else f"INCOMPATIVEL: {motivo}")
         return 0 if ok else 1
     print(__doc__)

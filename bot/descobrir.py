@@ -464,7 +464,7 @@ def motivo_descricao(ctx, v):
             texto, oficial = v.pop("_descricao", ""), None
         if not texto.strip():
             return None
-        e = vaga_check.explicar(texto, v["titulo"], oficial_util(v, oficial), ctx.vaga_conf)   # same verdict as avaliar()
+        e = vaga_check.explicar(texto, v["titulo"], oficial_util(v, oficial), ctx.vaga_conf, local=v.get("local") or "")   # same verdict as avaliar()
         v["desc_checada"] = True
         # traceable, compact: which criteria were confirmed / unknown (never a hiring probability)
         v["criterios"] = {k: c["estado"] for k, c in e["criterios"].items()}
@@ -1095,7 +1095,7 @@ def triar(ctx, n=8):
         if len(texto.strip()) < 200:
             v["triagem_falhou"] = _stamp()
             continue
-        ok, motivo = vaga_check.avaliar(texto, v["titulo"], oficial_util(v, oficial), ctx.vaga_conf)
+        ok, motivo = vaga_check.avaliar(texto, v["titulo"], oficial_util(v, oficial), ctx.vaga_conf, local=v.get("local") or "")
         v["desc_checada"], v["nivel_oficial"] = True, oficial or ""
         if not ok:
             v.update(status="filtrada", motivo="desc:" + motivo, visto_em=_stamp())
