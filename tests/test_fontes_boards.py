@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Offline tests for bot/fontes_boards.py: each parser runs against a trimmed real response saved in
 tests/fixtures/boards. Run: python3 tests/test_fontes_boards.py"""
+import json
 import os
 import sys
 from datetime import date
@@ -54,11 +55,14 @@ def main():
     def fake_get(url):
         calls.append(url)
         for key, name in (("eu.dev.br", "eudev"), ("infojobs", "infojobs"), ("geekhunter", "geekhunter"),
-                          ("remotar", "remotar"), ("programathor", "programathor"), ("solides", "solides"), ("trabalhabrasil", "trabalhabrasil")):
+                          ("remotar", "remotar"), ("programathor", "programathor"), ("solides", "solides"), ("trabalhabrasil", "trabalhabrasil"),
+                          ("himalayas", "himalayas")):
             if key in url:
                 return fixtures[name]
         raise AssertionError(url)
 
+    fixtures["himalayas"] = json.dumps({"jobs": [{"title": "Desenvolvedor Junior", "companyName": "Acme",
+                                                  "guid": "https://himalayas.app/companies/acme/jobs/dev"}]})
     for fonte, fetch in fb.BOARDS.items():
         calls.clear()
         items = fetch("desenvolvedor junior", fake_get)
